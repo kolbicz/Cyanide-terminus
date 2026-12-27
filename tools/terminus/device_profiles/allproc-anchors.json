@@ -27,6 +27,10 @@
       "allproc": "0xfffffe000b79c840",
       "source": "Shared with iPhone18,2 / 24A446 (identical kernelcache, sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3)"
     },
+    "iphone18,4-24A437": {
+      "allproc": "0xfffffe000b7f8840",
+      "source": "XPF on the exact iPhone18,4 27.0 24A437 kernelcache, sha256 55e83b2d63dacd10536c62f5d45e9c53489eaf003b7f6df7477b2eb3e9a62037"
+    },
     "iphone18,4-24A446": {
       "allproc": "0xfffffe000b7f8840",
       "source": "Cheese333334/terminus-iphone-air; confirmed in proc_iterate at 0xfffffe000b159650 on the exact iPhone18,4 27.0.1 24A446 kernelcache, sha256 45a04444d76557d9c6ec7beb862d16d3cc72b98ddf48f856d58eaca05715232f"
