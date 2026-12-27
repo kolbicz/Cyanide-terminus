@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "status": "candidate",
+  "machine": "iPhone18,4",
+  "build": "24A446",
+  "os_version": "27.0.1",
+  "device": "iPhone Air",
+  "kernel_sha256": "45a04444d76557d9c6ec7beb862d16d3cc72b98ddf48f856d58eaca05715232f",
+  "kernel_fileset": "kernelcache.release.d23 (decoded)",
+  "ane_interface": "com.apple.driver.AppleH16ANEInterface",
+  "source": "Kernel-R/W profile ported from https://github.com/len-dx/Term (Terminus fork, branch gh-actions, commit 99065c4); addresses derived with OffsetFinder2 from the decoded 24A446 iPhone18,4 kernelcache. Carrier plan shared with the hardware-validated iPhone18,2 / 24A446 row (upstream Terminus PR #19).",
+  "firmware": {
+    "ipsw_url": "https://updates.cdn-apple.com/2026FallFCS/91255a6b-fab1-4e33-a38a-6de41a2bb61c/iPhone18,4_27.0.1_24A446_Restore.ipsw",
+    "ipsw_sha256": "31bb0febff538c8f5c7695216bc2e4f3f55c66c489b8835d035428000fe55693"
+  },
+  "addresses": {
+    "static_kernel_base": "0xfffffe000700c000",
+    "image_size": "0x4a18000",
+    "trace_ring_base": "0xfffffe000b9dd6f0",
+    "trace_ring_counter": "0xfffffe000b9f56f0",
+    "scratch_base": "0xfffffe000ba21000",
+    "scratch_size": "0x3000",
+    "text_exec_base": "0xfffffe000aba4000",
+    "text_exec_probe_size": "0x100000",
+    "host_vm_info64_control_base": "0xfffffe000b770128",
+    "host_vm_info64_data_base": "0xfffffe000b871030",
+    "host_vm_info64_size": "0x1a0",
+    "bulk_read_control_base": "0xfffffe000b770218",
+    "bulk_read_data_base": "0xfffffe000b8712cc",
+    "bulk_read_ack_control_base": "0xfffffe000b770150",
+    "bulk_read_ack_data_base": "0xfffffe000b8711d0"
+  },
+  "evidence": {
+    "host_stats_signature": "0xfffffe000ac21ef4",
+    "host_stats_variant": "umull",
+    "graphics_data_base": "0xfffffe000b9d8cc8",
+    "graphics_data_size": "0x1ca48",
+    "trace_ring_offset": "0x4a28",
+    "trace_counter_offset": "0x1ca28",
+    "hwx_cpu_subtype": 10,
+    "bulk_flavor_3_table_index": 7,
+    "bulk_flavor_5_table_index": 2,
+    "capabilities": "0xbff",
+    "ane_planar_consumer": "0xfffffe0008c47f10",
+    "ane_planar_helper": "0xfffffe0008c5f280",
+    "ane_planar_immediate_caller": "0xfffffe0008c5ddfc",
+    "ane_geometry": "Shares the H18 ANE geometry of iPhone18,2 / 24A446: read planes 237/238, UMAX 93/94, zero sink 105/106, redirect 103/104, readPostObjectLinkOffset 0x2710, exactBindVectorOffset 0x160, zeroMapCount 2. The decoded AppleH16ANEInterface __TEXT_EXEC is instruction-identical between the two 24A446 kernelcaches.",
+    "zero_carrier_choice": "The retargeted one-pair subtype-7 zero_template accepted the load on this 24A446 ANE instead of reaching the pinned post-store failure, so it is not used. The two-pair H18 zero_h18_template (source subtype 11, retargeted to 10 by the retargetableH18Seed rule) is the hardware-validated 24A446 route with post-store rejection semantics and the transient-zero composed exact-write route.",
+    "scratch_derivation": "final page-aligned 0x3000 bytes of the anonymous writable prelink tail, immediately before __LINKINFO; no static references",
+    "vm_window": "0xfffffe, the same kernel window as the other 24A446 H18 rows (static base 0xfffffe000700c000)"
+  },
+  "templates": [
+    {
+      "name": "read_template",
+      "sha256": "40105d616b233d7cc629b5ab58f213d419ae00c2840d3d5771ce337b08cb1e24",
+      "note": "subtype 7, retargeted to subtype 10 by templateNamed:"
+    },
+    {
+      "name": "write_max_template",
+      "sha256": "e42142a4703dc6f575eda8ce3b3044a77a4b35b51b22a731455c3585d188e280",
+      "note": "subtype 7, retargeted to subtype 10 by templateNamed:"
+    },
+    {
+      "name": "write_exact6_template",
+      "sha256": "8c176a4379c7c7ad30558ba5452c3f1f573f7b3bb430ddff48ae14a08cc8b636",
+      "note": "subtype 7, retargeted to subtype 10 by templateNamed:"
+    },
+    {
+      "name": "zero_h18_template",
+      "sha256": "c12e9328a4a7a0c16a402ad9a9706ba77c3a480853ebaab8f4db116c8747b83d",
+      "note": "source subtype 11, retargeted to subtype 10 by the retargetableH18Seed rule; two-pair H18 carrier, zeroMapCount 2"
+    }
+  ],
+  "remotecall": "none - no offset table for this kernelcache yet; tweaks stay gated",
+  "runtime_validated": false,
+  "not_validated": [
+    "No on-device krw_init/proof run yet; kernel read/write and the offset probe are untested on this machine/build.",
+    "No RemoteCall offsets for this kernelcache: SpringBoard tweaks cannot inject until they are derived (tools/terminus/rcfinder) and verified on the device.",
+    "allproc is not XPF-resolved for this kernelcache; TerminusAllprocStatic returns 0 until it is recorded in allproc-anchors.json.",
+    "kern.version (Darwin) string not recorded; capture it from the first on-device probe."
+  ]
+}
