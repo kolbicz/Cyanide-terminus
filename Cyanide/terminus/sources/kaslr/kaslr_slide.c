@@ -484,7 +484,7 @@ static double kstack_park(int n)
  * into the pageout scan, since iOS already keeps little memory free.
  * squeeze_hold() runs every groom tick and keeps the hold at that edge. */
 #define SQ_CHUNK (16u << 20)
-#define SQ_APP_MARGIN (1024ull << 20)
+#define SQ_APP_MARGIN (2048ull << 20)
 
 static void **sq;
 static volatile int sq_n;
