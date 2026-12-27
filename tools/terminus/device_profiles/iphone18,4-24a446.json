@@ -71,12 +71,18 @@
       "note": "source subtype 11, retargeted to subtype 10 by the retargetableH18Seed rule; two-pair H18 carrier, zeroMapCount 2"
     }
   ],
-  "remotecall": "none - no offset table for this kernelcache yet; tweaks stay gated",
+  "remotecall": "KRWDuoRemoteCallTarget24A446H18Air - rcfinder draft ported from the validated 24A446H18 block on this exact kernelcache; unverified",
+  "remote_call_draft": {
+    "allproc": "0xfffffe000b7f8840 (rcfinder, 10/10 sites)",
+    "pid_hash_descriptor": "0xfffffe000b8af618 (rcfinder, 11/11 sites)",
+    "platform_task_policy": "0xfffffe0007ea5600 (rcfinder, 15/15 sites)",
+    "struct_fields": "all 57 equal to the validated 24A446H18 block; only the three globals above moved (allproc and PID hash +0x5c000, platform policy +0x4000)"
+  },
   "runtime_validated": false,
   "not_validated": [
     "No on-device krw_init/proof run yet; kernel read/write and the offset probe are untested on this machine/build.",
-    "No RemoteCall offsets for this kernelcache: SpringBoard tweaks cannot inject until they are derived (tools/terminus/rcfinder) and verified on the device.",
-    "allproc is not XPF-resolved for this kernelcache; TerminusAllprocStatic returns 0 until it is recorded in allproc-anchors.json.",
+    "The 24A446H18Air RemoteCall block is an unverified rcfinder draft. The CHECK BY HAND fields (rop/jop pid, mach_exc_*, t_tro, task_threads, control port, proc_name) and the three globals need a clean Terminus Offset Probe on the device before tweaks are trusted.",
+    "allproc is recorded in allproc-anchors.json from rcfinder, not yet XPF-resolved.",
     "kern.version (Darwin) string not recorded; capture it from the first on-device probe."
   ]
 }

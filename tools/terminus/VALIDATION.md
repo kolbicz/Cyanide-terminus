@@ -129,7 +129,7 @@ Terminus Offset Probe.
 | iPhone 14 Pro (`iPhone15,2`) | 27.2.1 | `24B156` | no | PR #37 | offsets-verified, on-device validation pending |
 | iPhone 16 Pro Max (`iPhone17,2`) | 27.0.1 | `24A446` | yes (shares the `iPhone17,1` profile, block and kernelcache) | Cyanide PR #10 | none on this phone; the PR author reports a SpringBoard session and a tweak on `iPhone17,1` |
 | iPhone 16 Pro Max (`iPhone17,2`) | 27.2.1 | `24B156` | no | C4rl0sG fork | none — no device logs or evidence in the fork |
-| iPhone Air (`iPhone18,4`) | 27.0.1 | `24A446` | no | len-dx/Term fork | offsets-verified against the decoded 24A446 kernelcache (sha256 `45a04444…5232f`); no on-device run yet |
+| iPhone Air (`iPhone18,4`) | 27.0.1 | `24A446` | draft (`24A446H18Air`, rcfinder from `24A446H18`) | len-dx/Term fork | kernel offsets verified against the decoded 24A446 kernelcache (sha256 `45a04444…5232f`); RemoteCall block drafted, unverified; no on-device run yet |
 
 Notes:
 
@@ -157,14 +157,21 @@ Notes:
   least trusted row here. A18 Pro, HWX subtype 9; `read_s9_template.hwx` is
   byte-identical to ours and `zero_s9_template.hwx` is a new carrier whose
   sha256 matches the profile. No RemoteCall offsets were ported.
-- `iPhone18,4` / 24A446 carries a kernel-R/W profile but **no RemoteCall
-  offset table**: its kernelcache (sha256 `45a04444…5232f`, fileset
-  `kernelcache.release.d23`) differs from the 24A446 H18 rows above, so no
-  existing block can be reused. SpringBoard tweaks cannot inject yet; kernel
-  read/write and the offset probe run. `allproc` still needs XPF resolution
-  on that kernelcache. The row reuses the hardware-validated `iPhone18,2` /
-  24A446 carrier plan (HWX subtype 10, read planes 237/238, UMAX 93/94,
-  two-pair H18 zero retargeted from subtype 11) because the decoded
-  AppleH16ANEInterface `__TEXT_EXEC` is instruction-identical between the
-  two kernelcaches. Ported from the `len-dx/Term` Terminus fork, commit
-  `99065c4`; no new templates were added.
+- `iPhone18,4` / 24A446 carries a kernel-R/W profile ported from the
+  `len-dx/Term` Terminus fork (commit `99065c4`), offsets-verified against
+  the decoded 24A446 kernelcache (sha256 `45a04444…5232f`, fileset
+  `kernelcache.release.d23`). Its kernelcache differs from the 24A446 H18
+  rows above, so nothing was reused blindly: `rcfinder` drafted the
+  `24A446H18Air` RemoteCall block from the validated `24A446H18` block on
+  that exact kernelcache. All 57 struct fields came out equal to the
+  validated block; only the three per-kernelcache globals moved (`allproc`
+  and the PID hash by +0x5c000, the platform policy by +0x4000). The block
+  is an **unverified draft** — the CHECK BY HAND fields (rop/jop pid,
+  `mach_exc_*`, `t_tro`, `task_threads`, control port, `proc_name`) and the
+  globals need a clean Terminus Offset Probe before tweaks are trusted.
+  `allproc` is not XPF-resolved yet. The kernel row reuses the
+  hardware-validated `iPhone18,2` / 24A446 carrier plan (HWX subtype 10,
+  read planes 237/238, UMAX 93/94, two-pair H18 zero retargeted from
+  subtype 11) because the decoded AppleH16ANEInterface `__TEXT_EXEC` is
+  instruction-identical between the two kernelcaches; no new templates were
+  added.

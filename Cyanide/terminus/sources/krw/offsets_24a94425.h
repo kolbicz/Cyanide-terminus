@@ -295,6 +295,7 @@ typedef enum {
     KRWDuoRemoteCallTarget24A446H18Phone14,
     KRWDuoRemoteCallTarget24B156H18_3,
     KRWDuoRemoteCallTarget24B156H18Air,
+    KRWDuoRemoteCallTarget24A446H18Air,
 } KRWDuoRemoteCallTarget;
 
 static inline int KRWDuoSystemValueEquals(const char *name,
@@ -329,6 +330,12 @@ static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
                     KRWDuoSystemValueEquals("hw.machine", "iPhone18,3")) &&
                    KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
             target = KRWDuoRemoteCallTarget24A446H18;
+        /* iPhone Air (iPhone18,4 / 24A446) — its own kernelcache
+         * (kernelcache.release.d23); rcfinder draft from the 24A446H18
+         * block, unverified on device. */
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,4") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+            target = KRWDuoRemoteCallTarget24A446H18Air;
         } else if ((KRWDuoSystemValueEquals("hw.machine", "iPhone16,2") ||
                     KRWDuoSystemValueEquals("hw.machine", "iPhone16,1")) &&
                    KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
@@ -442,6 +449,44 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             offsets.thread_size = 0x5e0;
             offsets.thread_zone_element_size = 0x7e0;
             /* Exact guard-delivery stores at 0xfffffe000ac23828..34. */
+            offsets.thread_mach_exc_os_reason = 0x3c0;
+            offsets.thread_mach_exc_type = 0x3c4;
+            offsets.thread_mach_exc_code = 0x3c8;
+            offsets.thread_mach_exc_subcode = 0x3d0;
+        });
+        return &offsets;
+    }
+    /* iPhone Air (iPhone18,4) / 24A446 — kernelcache.release.d23 (sha256
+     * 45a04444d76557d9c6ec7beb862d16d3cc72b98ddf48f856d58eaca05715232f),
+     * its own kernelcache, distinct from the iPhone18,1/2/3 one. Drafted
+     * with tools/terminus/rcfinder from the 24A446H18 block: every struct
+     * field matches that validated block, and only the three per-kernelcache
+     * globals moved (allproc and the PID hash by the same +0x5c000, the
+     * platform policy by +0x4000). UNVERIFIED on device; run the Terminus
+     * Offset Probe before trusting it. */
+    if (target == KRWDuoRemoteCallTarget24A446H18Air) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* rcfinder votes on the d23 kernelcache: allproc 10/10 sites,
+             * PID hash 11/11, platform policy 15/15. */
+            offsets.allproc = UINT64_C(0xfffffe000b7f8840);
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b8af618);
+            offsets.platform_task_policy = UINT64_C(0xfffffe0007ea5600);
+            /* The 24A446H18 thread geometry, confirmed field-for-field by
+             * the draft; the CHECK BY HAND fields (rop/jop pid, mach_exc,
+             * t_tro, task_threads, control port) carry the same values the
+             * validated block uses. */
+            offsets.thread_control_port = 0x458;
+            offsets.thread_t_tro = 0x420;
+            offsets.thread_task_threads = 0x410;
+            offsets.thread_mutex_lck_mtx_data = 0x448;
+            offsets.thread_ctid = 0x4f8;
+            offsets.thread_ipc_active = 0x43b;
+            offsets.thread_ast = 0x43c;
+            offsets.thread_size = 0x5e0;
+            offsets.thread_zone_element_size = 0x7e0;
             offsets.thread_mach_exc_os_reason = 0x3c0;
             offsets.thread_mach_exc_type = 0x3c4;
             offsets.thread_mach_exc_code = 0x3c8;
