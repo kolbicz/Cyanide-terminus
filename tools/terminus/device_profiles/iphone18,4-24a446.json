@@ -5,6 +5,8 @@
   "build": "24A446",
   "os_version": "27.0.1",
   "device": "iPhone Air",
+  "kernel_version": "Darwin Kernel Version 27.0.0: Thu Aug 13 21:41:35 PDT 2026; root:xnu-13432.2.10~2/RELEASE_ARM64_T8150",
+  "kernel_version_source": "literal string inside the decoded d23 kernelcache; identical to the iphone18,2 / 24A446 row (same xnu-13432.2.10~2/RELEASE_ARM64_T8150 build)",
   "kernel_sha256": "45a04444d76557d9c6ec7beb862d16d3cc72b98ddf48f856d58eaca05715232f",
   "kernel_fileset": "kernelcache.release.d23 (decoded)",
   "ane_interface": "com.apple.driver.AppleH16ANEInterface",
@@ -82,7 +84,6 @@
   "not_validated": [
     "No on-device krw_init/proof run yet; kernel read/write and the offset probe are untested on this machine/build.",
     "The 24A446H18Air RemoteCall block is an unverified rcfinder draft. The CHECK BY HAND fields (rop/jop pid, mach_exc_*, t_tro, task_threads, control port, proc_name) and the three globals need a clean Terminus Offset Probe on the device before tweaks are trusted.",
-    "allproc is recorded in allproc-anchors.json from rcfinder, not yet XPF-resolved.",
-    "kern.version (Darwin) string not recorded; capture it from the first on-device probe."
+    "allproc is recorded in allproc-anchors.json from rcfinder, not yet XPF-resolved."
   ]
 }
