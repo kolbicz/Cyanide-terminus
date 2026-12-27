@@ -40,3 +40,18 @@ Renamed:
 Outside this folder, these Cyanide files adapt parts of Terminus's RemoteCall
 demo (demo/app/): Cyanide/TaskRop/RemoteCall.m, Thread.m, Thread.h and VM.m, and
 Cyanide/kexploit/kutils.m. Those parts remain under GPL-3.0.
+
+H13 / iPhone 12 additions:
+- sources/krw/target_profile.m: added iphone13,2-24A446 (iPhone 12, A14/H13,
+  KRW runtime-validated on hardware; exposed through TerminusSelfTest only).
+- sources/krw/krw.m: H13 native-read/zero recognition and completed-load paths.
+- sources/krw/transport.m: H13 compiler-clone architecture/route, serialized
+  clone loads, unload outside @synchronized(self), and deferred package
+  removal to avoid the 24A446 ANE deadlocks.
+- resources/read_h13_template.hwx, resources/zero_h13_template.hwx: H13
+  carriers from the Terminus H13 fork (hashes pinned by the profile).
+- tools/terminus/device_profiles/iphone13,2-24a446.json: H13 derivation and
+  on-device KRW validation evidence.
+- Cyanide TerminusSelfTest on a physical iPhone 12 (2026-12-27): KASLR,
+  write64_exact, bulk_session_begin and the kernel-header self-test passed;
+  Cyanide's process-viewer/RemoteCall/tweak paths remain unported for A14.
