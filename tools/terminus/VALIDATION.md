@@ -148,8 +148,8 @@ RemoteCall, and process-viewer offsets are not ported.
 Ported from Revealer-team/Terminus pull requests. Each was runtime-validated
 by its PR author on the physical device (except where noted); none has been
 run with Cyanide. Offsets were trusted from the PR, not re-derived from the
-kernelcache here. Treat every row as a candidate until a tester posts a clean
-Terminus Offset Probe.
+kernelcache here, except where noted below. Treat every row as a candidate
+until a tester posts a clean Terminus Offset Probe.
 
 | Device | iOS | Build | RemoteCall | Source | Upstream evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -170,6 +170,16 @@ Terminus Offset Probe.
 
 Notes:
 
+- `iPhone18,3` / 24B156 was checked against the exact kernelcache (sha256
+  `020d4abc…86e8f`): `rcfinder` reproduces all 53 derived RemoteCall fields
+  (0 differ), and `allproc` (`0xfffffe000b868940`) / `kernproc`
+  (`0xfffffe0007f14fa8`) are wired from that cache. The successful
+  FlagFlipper `lara.log` on the same device/build reports the matching
+  offsets relative to kernbase `0xfffffe0007004000` (`allproc 0x4864940`,
+  `kernproc 0xf10fa8`, slide `0x456b4000`). `proc_name` uses `p_comm` at
+  `0x55c`; `0x56d` is `p_name` (the fatal-signal initproc check in the exact
+  kernel reads it). FlagFlipper's `0x57d` is not a process-name start and
+  was not copied.
 - `iPhone16,1` reuses the kernel-R/W profile, RemoteCall block and completed
   model-load acceptance of `iPhone16,2` / 24A446 (identical kernelcache,
   sha256 `71d3232a…feea6f243`). Its only device-specific change is a larger

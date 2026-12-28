@@ -1616,6 +1616,10 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             // shared_region_update_task stores the 32-bit slide at +0x640
             // on this build; the inherited +0x644 reads zero.
             offsets.task_shared_region_slide = 0x640;
+            // proc+0x56d is p_name on this kernel (the fatal-signal
+            // initproc check reads that string); Cyanide's by-name lookup
+            // wants p_comm, 17 bytes before it at +0x55c.
+            offsets.proc_name = 0x55c;
             offsets.thread_control_port = 0x458;
             offsets.thread_t_tro = 0x420;
             offsets.thread_task_threads = 0x410;

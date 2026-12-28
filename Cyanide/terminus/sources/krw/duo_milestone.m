@@ -11319,9 +11319,25 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runFiveIcon,
             @"RemoteCall milestone requires an exact supported x1 build");
         return NO;
     }
-    // An arm64 slice can execute PACIA as a no-op on this device. Reject it
-    // before touching the target, even if a future carrier clears the gate.
-    if (!krw_duo_pac_self_test(NULL, error)) return NO;
+    // LiveContainer loads Cyanide as a dylib in an arm64 host, where PACIA is
+    // a no-op. The x1 target path below switches SpringBoard to canonical
+    // NO_PTRAUTH state and needs no local signature, so keep going without a
+    // local PAC signer when the self-test reports that mode. The arm64e
+    // standalone path is unchanged when the self-test passes.
+    uint64_t pacSelfTestValue = 0;
+    NSError *pacSelfTestError = nil;
+    BOOL localPACSigning = krw_duo_pac_self_test(&pacSelfTestValue,
+                                                 &pacSelfTestError);
+    if (localPACSigning) {
+        RCLog(logger,
+              @"RC DUO PAC_SELF_TEST local=1 signed=0x%016llx fallback=0",
+              pacSelfTestValue);
+    } else {
+        RCLog(logger,
+              @"RC DUO PAC_SELF_TEST local=0 value=0x%016llx fallback=no-ptrauth reason=%@",
+              pacSelfTestValue,
+              pacSelfTestError.localizedDescription ?: @"unknown");
+    }
     if (!krw_is_ready()) {
         if (error) *error = RCError(2, @"KRW is not initialized");
         return NO;
@@ -11688,9 +11704,14 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runFiveIcon,
             (uint64_t)getpidSlide, selfSharedCacheSlide]);
         goto cleanup;
     }
-    if (!RCPreparePACSigner(selfTask, targetRopKey, targetJopKey,
-                            &pacSigner, &operationError)) {
-        goto cleanup;
+    if (localPACSigning) {
+        if (!RCPreparePACSigner(selfTask, targetRopKey, targetJopKey,
+                                &pacSigner, &operationError)) {
+            goto cleanup;
+        }
+    } else {
+        RCLog(logger,
+              @"RC DUO PAC_SIGNER prepared=0 local_pac=0 mode=no-ptrauth");
     }
     pacSigner.localSharedCacheSlide = selfSharedCacheSlide;
     pacSigner.targetSharedCacheSlide = targetSharedCacheSlide;
@@ -11699,11 +11720,16 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay, BOOL runFiveIcon,
             &pacSigner, (uint64_t)(uintptr_t)getpidSymbol, YES,
             &targetGetpid, &operationError, @"getpid")) goto cleanup;
     RCLog(logger,
-          @"RC DUO PAC prepared thread=0x%016llx cooperative=1 self_slide=0x%08x target_slide=0x%08x target_getpid=0x%016llx",
-          pacSigner.kernelThread, selfSharedCacheSlide,
+          @"RC DUO PAC prepared thread=0x%016llx cooperative=%d self_slide=0x%08x target_slide=0x%08x target_getpid=0x%016llx",
+          pacSigner.kernelThread, localPACSigning ? 1 : 0, selfSharedCacheSlide,
           targetSharedCacheSlide, targetGetpid);
     if ([NSProcessInfo.processInfo.arguments
             containsObject:@"--rc-worker-getpid-preflight"]) {
+        if (!localPACSigning) {
+            operationError = RCError(69,
+                @"--rc-worker-getpid-preflight requires local PAC signing");
+            goto cleanup;
+        }
         uint64_t signedPC = 0, signedLR = 0;
         if (!RCExecutePACSigner(&pacSigner,
                 targetGetpid,

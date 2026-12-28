@@ -3,7 +3,7 @@
   "status": "community-submitted; author reports kernel R/W and SpringBoard RemoteCall on a physical iPhone 17 (Terminus PR #34); not run with Cyanide. Uses KRWDuoRemoteCallTarget24B156H18_3; this row has not been hardware-tested in Cyanide.",
   "machine": "iPhone18,3",
   "build": "24B156",
-  "kernel_sha256": "b916dad09ba26ec0988f45e2bed625f7d0231fb733f041a140da81a09b836c2c",
+  "kernel_sha256": "020d4abc0ec98649efa8bf8a1e6ee3226f6bc5292cd0602aadb377d92cd86e8f",
   "ane_interface": "com.apple.driver.AppleH16ANEInterface",
   "addresses": {
     "static_kernel_base": "0xfffffe000700c000",
@@ -36,7 +36,7 @@
       92
     ],
     "scratch_derivation": "prelink-tail: final 0x3000 bytes of the outer BootKC writable segment",
-    "remote_call_offsets": "docs/IPHONE18_3_24B156.md",
+    "remote_call_offsets": "Cyanide/terminus/sources/krw/offsets_24a94425.h (KRWDuoRemoteCallTarget24B156H18_3)",
     "task_shared_region_slide_offset": "0x640"
   },
   "runtime_validated": false,
