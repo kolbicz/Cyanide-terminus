@@ -60,6 +60,8 @@
 #import "tweaks/floatingdock.h"
 #import "tweaks/locked_previews.h"
 #import "tweaks/switcher_autoclose.h"
+#import "tweaks/carrier_alias.h"
+#import "CarrierAliasViewController.h"
 #import "AppPickerViewController.h"
 #import "tweaks/hide_home_bar.h"
 #import "tweaks/QuickLoader.h"
@@ -626,6 +628,8 @@ NSString * const kSettingsAppSwitcherGridEnabled = @"AppSwitcherGridEnabled";
 NSString * const kSettingsFloatingDockEnabled = @"FloatingDockEnabled";
 NSString * const kSettingsLockedPreviewsEnabled = @"LockedPreviewsEnabled";
 NSString * const kSettingsSwitcherAutoCloseEnabled = @"SwitcherAutoCloseEnabled";
+NSString * const kSettingsCarrierAliasEnabled = @"CarrierAliasEnabled";
+NSString * const kSettingsCarrierAliasRules = @"CarrierAliasRules";
 NSString * const kSettingsSwitcherAutoCloseBundles = @"SwitcherAutoCloseBundles";
 NSString * const kSettingsInstallRightAway = @"InstallRightAway";
 NSString * const kSettingsFastLockXLiteEnabled = @"FastLockXLiteEnabled";
@@ -1036,6 +1040,15 @@ static bool settings_stop_autoclose_registered(BOOL springboardWillDie)
     return autoclose_stop_in_session();
 }
 
+static bool settings_stop_carrieralias_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        carrieralias_forget_remote_state();
+        return false;
+    }
+    return carrieralias_stop_in_session();
+}
+
 // Bundle IDs from the setting: separated by commas, spaces or new lines.
 static NSArray<NSString *> *settings_autoclose_bundles(NSUserDefaults *d)
 {
@@ -1168,6 +1181,8 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsLockedPreviewsEnabled, "Locked App Previews", NULL, settings_stop_lockedpreviews_registered, lockedpreviews_forget_remote_state, NULL, NO, NO },
         // BOTH NO: an observer that lives in SpringBoard on its own.
         { kSettingsSwitcherAutoCloseEnabled, "Auto-Close Switcher Cards", NULL, settings_stop_autoclose_registered, autoclose_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: name rules that live in SpringBoard on their own.
+        { kSettingsCarrierAliasEnabled, "Carrier Alias", NULL, settings_stop_carrieralias_registered, carrieralias_forget_remote_state, NULL, NO, NO },
         { kSettingsGravityLiteEnabled, "Gravity Lite", settings_request_gravitylite_stop, settings_stop_gravitylite_registered, gravitylite_forget_remote_state, NULL, YES, YES },
         { kSettingsThemerEnabled, "Themer", settings_request_themer_stop, settings_stop_themer_registered, themer_forget_remote_state, settings_themer_running, YES, YES },
         { kSettingsSnowBoardLiteEnabled, "SnowBoard Lite", NULL, settings_stop_themer_registered, themer_forget_remote_state, NULL, YES, YES },
@@ -1518,6 +1533,7 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsFloatingDockEnabled,
             kSettingsLockedPreviewsEnabled,
             kSettingsSwitcherAutoCloseEnabled,
+            kSettingsCarrierAliasEnabled,
             kSettingsDSDisableAppLibrary,
             kSettingsDSDisableIconFlyIn,
             kSettingsDSHideNewAppDots,
@@ -9197,6 +9213,11 @@ static BOOL settings_key_is_lockedpreviews(NSString *key)
     return [key isEqualToString:kSettingsLockedPreviewsEnabled];
 }
 
+static BOOL settings_key_is_carrieralias(NSString *key)
+{
+    return [key isEqualToString:kSettingsCarrierAliasEnabled];
+}
+
 static BOOL settings_key_is_autoclose(NSString *key)
 {
     return [key isEqualToString:kSettingsSwitcherAutoCloseEnabled];
@@ -9817,6 +9838,36 @@ static void settings_schedule_live_apply_for_key(NSString *key)
         return;
     }
 
+    if (settings_key_is_carrieralias(key)) {
+        if ([d boolForKey:kSettingsCarrierAliasEnabled] && g_springboard_rc_ready) {
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() ||
+                        ![d boolForKey:kSettingsCarrierAliasEnabled] ||
+                        !g_springboard_rc_ready) return;
+                    bool ok = carrieralias_apply_in_session([d arrayForKey:kSettingsCarrierAliasRules]);
+                    settings_mark_tweak_applied(kSettingsCarrierAliasEnabled,
+                                                ok && [d boolForKey:kSettingsCarrierAliasEnabled]);
+                    printf("[SETTINGS] live Carrier Alias apply result=%d\n", ok);
+                }
+                settings_notify_package_queue_changed_async();
+            });
+        } else if (![d boolForKey:kSettingsCarrierAliasEnabled]) {
+            settings_mark_tweak_applied(kSettingsCarrierAliasEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (g_springboard_rc_ready) {
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                    @synchronized (settings_rc_lock()) {
+                        if (g_springboard_rc_ready) carrieralias_stop_in_session();
+                    }
+                });
+            } else {
+                carrieralias_forget_remote_state();
+            }
+        }
+        return;
+    }
+
     if (settings_key_is_autoclose(key)) {
         if ([d boolForKey:kSettingsSwitcherAutoCloseEnabled] && g_springboard_rc_ready) {
             dispatch_async(dispatch_get_global_queue(0, 0), ^{
@@ -10411,6 +10462,8 @@ void settings_register_defaults(void)
         kSettingsFloatingDockEnabled: @NO,
         kSettingsLockedPreviewsEnabled: @NO,
         kSettingsSwitcherAutoCloseEnabled: @NO,
+        kSettingsCarrierAliasEnabled: @NO,
+        kSettingsCarrierAliasRules: @[],
         kSettingsSwitcherAutoCloseBundles: @"",
         kSettingsInstallRightAway: @YES,
 
@@ -10658,6 +10711,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runLockedPreviews = settings_enabled_tweak_should_run(d, kSettingsLockedPreviewsEnabled, springBoardPendingOnly);
             BOOL relockPreviews = !lockedPreviewsEnabled && lockedpreviews_relock_pending();
             BOOL runAutoClose = settings_enabled_tweak_should_run(d, kSettingsSwitcherAutoCloseEnabled, springBoardPendingOnly);
+            BOOL runCarrierAlias = settings_enabled_tweak_should_run(d, kSettingsCarrierAliasEnabled, springBoardPendingOnly);
             BOOL runThemer = settings_enabled_tweak_should_run(d, kSettingsThemerEnabled, springBoardPendingOnly);
             BOOL runSnowBoardLite = settings_enabled_tweak_should_run(d, kSettingsSnowBoardLiteEnabled, springBoardPendingOnly);
             BOOL runLiveWP = settings_enabled_tweak_should_run(d, kSettingsLiveWPEnabled, springBoardPendingOnly);
@@ -10688,7 +10742,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL cleanupDisabledSpringBoardTweaks = settings_disabled_applied_springboard_cleanup_needed(d);
             NSSet<NSString *> *scopedKeys = pendingOnly ? settings_run_only_keys() : nil;
             BOOL undoDarkTweaks = settings_dark_tweaks_undo_needed(d, scopedKeys);
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
 
             BOOL hasRunWork = patchSandboxExt || runPowercuff || resetPowercuff || runCarPlaySiri || needsSpringBoard || terminusSelfTest;
@@ -10720,6 +10774,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runFloatingDock) total++;
             if (runLockedPreviews || relockPreviews) total++;
             if (runAutoClose) total++;
+            if (runCarrierAlias) total++;
             if (runStageStrip) total++;
             if (runFastLockXLite) total++;
             if (runQuickLoader) total++;
@@ -10742,6 +10797,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runFloatingDock) [enabledTweaks addObject:@"ipad-dock"];
             if (runLockedPreviews) [enabledTweaks addObject:@"locked-previews"];
             if (runAutoClose) [enabledTweaks addObject:@"switcher-autoclose"];
+            if (runCarrierAlias) [enabledTweaks addObject:@"carrier-alias"];
             if (runGravityLite) [enabledTweaks addObject:[NSString stringWithFormat:@"gravity(%ld%%)", (long)[d integerForKey:kSettingsGravityLiteMagnitudePct]]];
             if (runCarPlaySiri) [enabledTweaks addObject:@"carplay-without-siri"];
             if (runPowercuff) [enabledTweaks addObject:[NSString stringWithFormat:@"power(%@)", [d stringForKey:kSettingsPowercuffLevel] ?: @"nominal"]];
@@ -11625,6 +11681,19 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                                                     ok && [d boolForKey:kSettingsSwitcherAutoCloseEnabled]);
                         printf("[SETTINGS] Auto-Close Switcher Cards result=%d\n", ok);
                         if (!ok) [runWarnings addObject:@"Auto-Close Switcher Cards"];
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
+                    if (runCarrierAlias) {
+                        settings_progress(&step, total, "Setting carrier names");
+                        bool ok = carrieralias_apply_in_session([d arrayForKey:kSettingsCarrierAliasRules]);
+                        settings_mark_tweak_applied(kSettingsCarrierAliasEnabled,
+                                                    ok && [d boolForKey:kSettingsCarrierAliasEnabled]);
+                        printf("[SETTINGS] Carrier Alias result=%d\n", ok);
+                        if (!ok) [runWarnings addObject:@"Carrier Alias"];
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -17648,6 +17717,39 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)carrierAliasRows
+{
+    NSArray<NSDictionary *> *rules =
+        carrieralias_clean_rules([NSUserDefaults.standardUserDefaults arrayForKey:kSettingsCarrierAliasRules]);
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSDictionary *rule in rules)
+        [lines addObject:[NSString stringWithFormat:@"%@ → %@", rule[kCarrierAliasCarrier], rule[kCarrierAliasShown]]];
+    NSString *summary = rules.count == 0 ? @"No names set"
+        : rules.count == 1 ? @"1 name"
+        : [NSString stringWithFormat:@"%lu names", (unsigned long)rules.count];
+    return @[
+        @{ @"kind": @"info", @"title": summary,
+           @"subtitle": lines.count ? [lines componentsJoinedByString:@"\n"] : @"Choose what each carrier should be called." },
+        @{ @"kind": @"button", @"title": @"Edit Names…", @"action": @"carrieralias-edit" },
+    ];
+}
+
+- (void)presentCarrierAliasEditor
+{
+    __weak typeof(self) weakSelf = self;
+    CarrierAliasViewController *editor = [[CarrierAliasViewController alloc] initWithRules:
+        [NSUserDefaults.standardUserDefaults arrayForKey:kSettingsCarrierAliasRules]
+                                                                                  onChange:^(NSArray<NSDictionary *> *rules) {
+            [NSUserDefaults.standardUserDefaults setObject:rules forKey:kSettingsCarrierAliasRules];
+            // Applied right away if SpringBoard is reachable, else by the next run.
+            settings_mark_tweak_applied(kSettingsCarrierAliasEnabled, NO);
+            settings_schedule_live_apply_for_key(kSettingsCarrierAliasEnabled);
+            settings_notify_package_queue_changed_async();
+            [weakSelf.tableView reloadData];
+        }];
+    [self.navigationController pushViewController:editor animated:YES];
+}
+
 - (void)presentSwitcherAutoClosePicker
 {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
@@ -17849,6 +17951,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionAirDrop: return self.airDropRows;
         case SectionLiquidGlass: return self.liquidGlassRows;
         case SectionSwitcherAutoClose: return self.switcherAutoCloseRows;
+        case SectionCarrierAlias: return self.carrierAliasRows;
         case SectionLiveWP: return self.liveWPRows;
         case SectionQuickLoader: return self.quickLoaderRows;
         case SectionRepoTweaks: return self.repoTweaksRows;
@@ -17878,6 +17981,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         @{ @"title": @"App Switcher Grid",  @"icon": @"square.grid.2x2.fill",                @"color": [UIColor systemOrangeColor], @"section": @(SectionAppSwitcherGrid) },
         @{ @"title": @"iPad Dock",          @"icon": @"dock.rectangle",                      @"color": [UIColor systemBlueColor],   @"section": @(SectionFloatingDock) },
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
+        @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
         @{ @"title": @"Location Simulator", @"icon": @"location.fill",                       @"color": [UIColor systemGreenColor],  @"section": @(SectionLocationSim) },
         @{ @"title": @"SnowBoard Lite",     @"icon": @"square.stack.3d.up.fill",             @"color": [UIColor systemCyanColor],   @"section": @(SectionSnowBoardLite) },
         @{ @"title": @"LiveWP",             @"icon": @"play.rectangle.fill",                 @"color": [UIColor systemPurpleColor], @"section": @(SectionLiveWP) },
@@ -18197,6 +18301,11 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
             return @"Adds extra padding and icon scaling on top of the stock home/dock layout. New apps and pages use it too. Icons keep their proportions; padding moves them closer together, so with a lot of padding also lower the icon scale. Widgets keep their size. Hit Run to apply; values aren't persisted across respring.";
         }
         return @"Adds extra padding and per-icon scaling on top of the stock home/dock layout. Defaults are zero padding and 100% scale (no change). Toggle Enable on and hit Run to apply; values aren't persisted across respring.";
+    }
+    if (s == SectionCarrierAlias) {
+        return @"Shows your own names for your carriers. A name follows the carrier, not the SIM slot, so it stays right when eSIMs trade places. "
+               @"Only the label changes; service and signal are untouched.\n\n"
+               @"Run Cyanide after changing a name, and keep it open with the screen on until the run finishes. A respring brings the real names back until the next run, and so can turning an eSIM off and on.";
     }
     if (s == SectionSwitcherAutoClose) {
         return @"When one of these apps quits, SpringBoard removes its App Switcher card, as if you had swiped it away. "
@@ -22884,6 +22993,12 @@ void cyanide_present_contact(UIViewController *host)
             }
         }
         // The number row falls through to the generic number-entry handler.
+    }
+
+    if (indexPath.section == SectionCarrierAlias) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        if ([row[@"action"] isEqualToString:@"carrieralias-edit"]) [self presentCarrierAliasEditor];
+        return;
     }
 
     if (indexPath.section == SectionSwitcherAutoClose) {

@@ -66,6 +66,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | **QuickLoader** | Executes custom .js code |
 | **Disable App Library** | Remove the App Library page |
 | **Disable Icon Fly-In** | Skip the icon spring animation |
+| **Carrier Alias** | Your own names for your carriers, on one or two lines; only the label changes |
 | **Hide New App Dots** | No blue dot next to new or updated apps |
 | **Hide Dock Background** | No glass or blur behind the Dock icons |
 | **Hide Page Dots** | No page dots on the Home Screen; the Search button stays |

@@ -134,6 +134,7 @@ static const NSInteger kSecQuickLoader      = SectionQuickLoader;
 static const NSInteger kSecRepoTweaks       = SectionRepoTweaks;
 static const NSInteger kSecCarPlay          = SectionCarPlay;
 static const NSInteger kSecSwitcherAutoClose = SectionSwitcherAutoClose;
+static const NSInteger kSecCarrierAlias     = SectionCarrierAlias;
 
 + (NSArray<Package *> *)allPackages
 {
@@ -388,7 +389,7 @@ static const NSInteger kSecSwitcherAutoClose = SectionSwitcherAutoClose;
         Package *autoClose = [[Package alloc] initWithIdentifier:@"com.darksword.switcher-autoclose"
                                            name:@"Auto-Close Switcher Cards"
                                shortDescription:@"Remove an app's switcher card when it quits"
-                                longDescription:@"When one of the apps you choose quits, SpringBoard removes its App Switcher card, as if you had swiped it away. It works for any app: the card goes as soon as the app's process ends, whether it quits on its own, crashes or is closed by iOS. Apps that are only in the background keep their card.\n\nUseful for apps that open another app and quit, for example a push receiver that opens a chat, which otherwise leave an empty card behind after every use.\n\nChoose the apps in the tweak's settings. Applied in memory: a respring undoes it until the next Cyanide run."
+                                longDescription:@"When one of the apps you choose quits, SpringBoard removes its App Switcher card, as if you had swiped it away. It works for any app: the card goes as soon as the app's process ends, whether it quits on its own, crashes or is closed by iOS. Apps that are only in the background keep their card.\n\nUseful for apps that open another app and quit, for example a push receiver that opens a chat, which otherwise leave an empty card behind after every use.\n\nChoose the apps in the tweak's settings. Keep Cyanide open and the screen on until the run finishes. Applied in memory: a respring undoes it until the next Cyanide run."
                                         version:version
                                          author:@"kolbicz"
                                        category:@"SpringBoard"
@@ -397,6 +398,20 @@ static const NSInteger kSecSwitcherAutoClose = SectionSwitcherAutoClose;
                                      enabledKey:kSettingsSwitcherAutoCloseEnabled
                                           isNew:YES];
         autoClose.settingsSection = kSecSwitcherAutoClose;
+
+        Package *carrierAlias = [[Package alloc] initWithIdentifier:@"com.darksword.carrier-alias"
+                                           name:@"Carrier Alias"
+                               shortDescription:@"Your own names for your carriers"
+                                longDescription:@"Shows any name you like in place of your carrier's, wherever SpringBoard shows it. Works with one or two lines.\n\nA name follows the carrier itself, not the SIM slot, so it stays right when eSIMs trade places. Only the label changes: carrier selection, signal and service are untouched.\n\nSet the names in the tweak's settings. The first run finds your carriers, or type a carrier's name as the status bar shows it. Keep Cyanide open and the screen on until the run finishes. Applied in memory: a respring undoes it until the next Cyanide run."
+                                        version:@"1.0"
+                                         author:@"vishalvinjapuri"
+                                       category:@"SpringBoard"
+                                     symbolName:@"simcard.2"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsCarrierAliasEnabled
+                                          isNew:YES];
+
+        carrierAlias.settingsSection = kSecCarrierAlias;
 
         Package *quickLoader = [[Package alloc] initWithIdentifier:@"com.darksword.quickloader"
                                            name:@"QuickLoader"
@@ -581,6 +596,7 @@ static const NSInteger kSecSwitcherAutoClose = SectionSwitcherAutoClose;
             appSwitcherGrid,
             floatingDock,
             lockedPreviews,
+            carrierAlias,
             autoClose,
             carPlayWithoutSiri,
             quickLoader,
