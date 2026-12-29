@@ -408,12 +408,15 @@ BOOL RCDemoResolveTarget(NSString **error)
     layout.kernel_va_bits = (info.kernelBase >> 40) == 0xffffff ? 39 : 42;
     layout.proc_pid = RCProcPIDOffset;
     layout.proc_pid_hash_link = RCProcPIDHashLinkOffset;
+    // A13 keeps its Legacy path without this scan (its task slide offset is
+    // outside the probed range); every other target needs the live slide.
+    BOOL needSharedSlide = layout.target == RCDemoTargetDuo ||
+        !KRWDuoRemoteCallTargetIsA13(KRWDuoRemoteCallCurrentTarget());
     if (!RCResolveProc(&layout, getpid(), &layout.self_proc, error) ||
         !RCResolveTaskAndThread(&layout, error) ||
         !RCResolveIPC(&layout, error) ||
         !RCResolveProcNames(&layout, error) ||
-        (layout.target == RCDemoTargetDuo &&
-         !RCResolveSharedCacheSlide(&layout, error))) {
+        (needSharedSlide && !RCResolveSharedCacheSlide(&layout, error))) {
         memset(&gLayout, 0, sizeof(gLayout));
         gLayoutReady = NO;
         return NO;

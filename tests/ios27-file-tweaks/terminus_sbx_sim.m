@@ -42,6 +42,7 @@ uint32_t off_filedesc_fd_ofiles = 0x28;
 uint32_t off_fileproc_fp_glob = 0x10;
 uint32_t off_fileglob_fg_data = 0x38;
 uint32_t off_vnode_v_data = 0xe0;
+uint32_t off_vnode_v_name = 0xb8;
 uint32_t off_vnode_v_ncchildren_tqh_first = 0x30;
 uint32_t off_namecache_nc_vp = 0x50;
 uint32_t off_namecache_nc_child_tqe_next = 0x10;
@@ -515,11 +516,15 @@ int main(int argc, char **argv)
             struct stat lst = {0};
             assert(lstat(lockedPath.fileSystemRepresentation, &lst) == 0);
             uint64_t pVp = KADDR(0x28000), nc = KADDR(0x29000), childVp = KADDR(0x2a000), childFs = KADDR(0x2b000);
+            uint64_t childName = KADDR(0x2c000);
+            const char *lockedName = "locked.bin";
+            memcpy(gKMem + (childName - KBASE), lockedName, strlen(lockedName) + 1);
             KPut64(pVp + off_vnode_v_data, 0);   // parent fsnode not needed
             KPut64(glob + off_fileglob_fg_data, pVp);   // open parent -> pVp
             KPut64(pVp + off_vnode_v_ncchildren_tqh_first, nc);
             KPut64(nc + off_namecache_nc_vp, childVp);
             KPut64(nc + off_namecache_nc_child_tqe_next, 0);
+            KPut64(childVp + off_vnode_v_name, childName);
             KPut64(childVp + off_vnode_v_data, childFs);
             KPut64(childFs + 0x08, (uint64_t)lst.st_ino);
             KPut64(childFs + 0x80, (uint64_t)lst.st_uid | ((uint64_t)lst.st_gid << 32));

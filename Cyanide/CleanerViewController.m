@@ -11,6 +11,7 @@
 #import "LogTextView.h"
 #import "installer/MainTabBarController.h"
 #import "kexploit/terminus_sbx.h"
+#import "kexploit/terminus_diagclean.h"
 #import "kexploit/vnode.h"
 #import "utils/file_access.h"
 #import <sys/stat.h>
@@ -959,7 +960,7 @@ static BOOL cleaner_intro_accepted(void)
 - (void)showIntroIfNeeded
 {
     if (cleaner_intro_accepted() || self.presentedViewController) return;
-    NSString *systemMessage = @"System Cleanup deletes crash logs saved by iOS. Apps, documents and settings are not touched.\n\n"
+    NSString *systemMessage = @"System Cleanup deletes crash logs, DiagnosticReports and analytics logs saved by iOS. Apps, documents and settings are not touched.\n\n"
                               @"Deleted logs can't be recovered. If you want to report a crash or a restart, save its log first.\n\n"
                               @"Cyanide needs kernel access to delete them and asks before it starts.";
     UIAlertController *ac = [UIAlertController
@@ -1809,7 +1810,7 @@ static BOOL cleaner_intro_accepted(void)
     if (logsSelected) [message appendString:@" CrashReporter logs."];
     [message appendString:@" Apps may need to redownload content."];
     if (cleaner_system_only())
-        [message setString:@"All crash logs Cyanide can reach are deleted and can't be recovered. "
+        [message setString:@"All crash logs, DiagnosticReports and analytics logs Cyanide can reach are deleted and can't be recovered. "
                            @"If you want to report a crash or a restart, save its log first. "
                            @"Apps, documents and settings are not touched."];
     UIAlertController *confirm = [UIAlertController alertControllerWithTitle:cleaner_system_only() ? @"Delete Crash Logs?" : @"Clean Caches?"
@@ -1908,6 +1909,21 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
         cleaner_widen_crash_dirs_rec(root, 0, saved);
         freed += cleaner_clear_directory(root, removed, failed, walk);
         cleaner_restore_crash_dirs(saved);
+    }
+
+    // Diagnostics/Analytics logs: unreadable with plain root tokens due to
+    // the platform DiagnosticReports storage class. terminus_diagclean
+    // temporarily installs the storage-class extension and clears these too.
+    if (!(walk && cleaner_traversal_should_stop(walk, 0))) {
+        unsigned long long extraRemoved = 0;
+        unsigned long long extraFailed = 0;
+        unsigned long long extraFreed = 0;
+        bool ok = terminus_clear_diagnostic_logs(&extraRemoved, &extraFailed, &extraFreed);
+        if (removed) *removed += (NSUInteger)extraRemoved;
+        if (failed) *failed += (NSUInteger)extraFailed;
+        freed += extraFreed;
+        log_user("[CLEANER] diagnostic/analytics logs %s removed=%llu failed=%llu\n",
+                 ok ? "cleaned" : "incomplete", extraRemoved, extraFailed);
     }
     return freed;
 }
@@ -2392,7 +2408,10 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    // No cell-reload animation for selection: reloading a self-sizing row
+    // inside an inset-grouped table briefly shifts it on iOS 27. Deselect
+    // without animation and update the checkmark in place.
+    [tableView deselectRowAtIndexPath:indexPath animated:NO];
     if (indexPath.section == CYCleanerSectionWQFiles) {
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:kWQFilesURL] options:@{} completionHandler:nil];
         return;
@@ -2408,7 +2427,17 @@ static unsigned long long cleaner_clear_crash_logs_terminus(NSUInteger *removed,
     CYCleanerItem *item = [self itemsInSection:indexPath.section][(NSUInteger)indexPath.row];
     if (![self itemSelectable:item]) return;
     item.selected = !item.selected;
-    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    if ([cell isKindOfClass:CYCleanerAppCell.class]) {
+        CYCleanerAppCell *appCell = (CYCleanerAppCell *)cell;
+        [UIView performWithoutAnimation:^{
+            appCell.checkView.image = [UIImage systemImageNamed:item.selected ? @"checkmark.circle.fill" : @"circle"];
+            appCell.checkView.tintColor = item.selected ? UIColor.systemBlueColor : UIColor.tertiaryLabelColor;
+            appCell.accessibilityTraits = item.selected ? UIAccessibilityTraitSelected : UIAccessibilityTraitNone;
+        }];
+    } else {
+        [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+    }
     [self reloadSummary];
     [self updateControls];
 }

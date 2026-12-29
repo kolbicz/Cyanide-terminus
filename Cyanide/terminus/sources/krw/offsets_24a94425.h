@@ -406,6 +406,25 @@ typedef enum {
     KRWDuoRemoteCallTarget24A446Phone14Pro,
 } KRWDuoRemoteCallTarget;
 
+static inline int KRWDuoRemoteCallTargetIsA13(KRWDuoRemoteCallTarget target)
+{
+    switch (target) {
+        case KRWDuoRemoteCallTarget24B156A13:
+        case KRWDuoRemoteCallTarget24B119A13:
+        case KRWDuoRemoteCallTarget24B119A13Pro:
+        case KRWDuoRemoteCallTarget24B119A13_8:
+        case KRWDuoRemoteCallTarget24B156A13_1:
+        case KRWDuoRemoteCallTarget24B156A13Pro:
+        case KRWDuoRemoteCallTarget24B156A13_8:
+        case KRWDuoRemoteCallTarget24A446A13:
+        case KRWDuoRemoteCallTarget24A446A13Pro:
+        case KRWDuoRemoteCallTarget24A446A13_8:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static inline int KRWDuoSystemValueEquals(const char *name,
                                           const char *expected)
 {
@@ -2317,13 +2336,17 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
         }
         return &offsets;
     }
-    /* KRWDuoRemoteCallTarget24B156A17 — exact 24B156 globals; layout reference 24A446H18Phone16; unverified. */
+    /* KRWDuoRemoteCallTarget24B156A17 — 24B156 A17 target (iPhone16,1 /
+     * iPhone16,2). allproc derived from the exact iPhone16,1 24B156
+     * kernelcache; validated on an iPhone16,1 (27.2.1): KRW, live layout
+     * self-test, Duo RemoteCall getpid=37 and root file tokens. The iPhone16,2
+     * on 24B156 is not separately verified. */
     if (target == KRWDuoRemoteCallTarget24B156A17) {
         static dispatch_once_t once;
         static KRWDuoRemoteCallOffsets offsets;
         dispatch_once(&once, ^{
             offsets = kKRWDuoRemoteCallOffsets24A94425;
-            offsets.allproc = UINT64_C(0xfffffff00b31da48);
+            offsets.allproc = UINT64_C(0xfffffff00b3b0640);
             offsets.pid_hash_descriptor = UINT64_C(0xfffffff00b3f02e8);
             offsets.platform_task_policy = 0;
             offsets.proc_pid_hash_link = 0xa0;

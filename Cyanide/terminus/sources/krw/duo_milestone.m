@@ -141,6 +141,7 @@ static BOOL RCIsOldKernelVALayout(void) {
     /* iPhone17,5 from Terminus PR #13, iPhone14,2 from PR #22: both are
      * 39-bit 0xfffffff... kernels like iPhone16,2. */
     return target == KRWDuoRemoteCallTarget24A446H18Phone16 ||
+        target == KRWDuoRemoteCallTarget24B156A17 ||
         target == KRWDuoRemoteCallTarget24A446H17Phone17_5 ||
         target == KRWDuoRemoteCallTarget24A446H17Phone17_1 ||
         target == KRWDuoRemoteCallTarget24A446H18Phone14 ||
