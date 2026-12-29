@@ -20418,7 +20418,46 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
     [self.navigationController pushViewController:vc animated:YES];
 }
 
-- (void)openShareLog
+// Build the public summary from metadata only. Never read a log or stage a
+// copy until the user explicitly asks to include unredacted files.
+- (void)chooseDiagnosticShareFrom:(UIView *)sourceView live:(BOOL)live
+{
+    NSString *appVersion = settings_app_version_string();
+    NSString *iosVersion = [UIDevice currentDevice].systemVersion ?: @"unknown";
+    struct utsname info; uname(&info);
+    NSString *machine = [NSString stringWithUTF8String:info.machine] ?: @"unknown";
+    NSString *summary = [NSString stringWithFormat:@"Cyanide %@ · iOS %@ · %@",
+                         appVersion, iosVersion, machine];
+
+    NSString *warning = live
+        ? @"Full logs can contain private information from multiple sessions."
+        : @"The full log can contain private information.";
+    UIAlertController *choice = [UIAlertController
+        alertControllerWithTitle:@"Share diagnostics"
+        message:[NSString stringWithFormat:@"%@\n\n%@", summary, warning]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Share Summary Only"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            UIActivityViewController *vc = [[UIActivityViewController alloc]
+                initWithActivityItems:@[summary] applicationActivities:nil];
+            UIPopoverPresentationController *popover = vc.popoverPresentationController;
+            if (popover) {
+                UIView *anchor = sourceView.window && sourceView.window == self.view.window ? sourceView : self.view;
+                popover.sourceView = anchor;
+                popover.sourceRect = anchor.bounds;
+            }
+            [self presentViewController:vc animated:YES completion:nil];
+        }]];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Include Unredacted Logs"
+        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            if (live) [self openShareLiveLogFrom:sourceView];
+            else [self openShareLogWithSummary:summary];
+        }]];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:choice animated:YES completion:nil];
+}
+
+- (void)openShareLogWithSummary:(NSString *)summary
 {
     NSString *logPath = log_most_recent_session_path();
     if (!logPath.length) {
@@ -20431,13 +20470,6 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
     }
 
     NSURL *logURL = [NSURL fileURLWithPath:logPath];
-    NSString *appVersion = settings_app_version_string();
-    NSString *iosVersion = [UIDevice currentDevice].systemVersion ?: @"unknown";
-    struct utsname info; uname(&info);
-    NSString *machine = [NSString stringWithUTF8String:info.machine] ?: @"unknown";
-    NSString *summary = [NSString stringWithFormat:@"Cyanide diagnostic log\nCyanide %@ · iOS %@ · %@",
-                         appVersion, iosVersion, machine];
-
     UIActivityViewController *vc = [[UIActivityViewController alloc] initWithActivityItems:@[summary, logURL]
                                                                      applicationActivities:nil];
     UIPopoverPresentationController *popover = vc.popoverPresentationController;
@@ -20502,7 +20534,7 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
                                                                      applicationActivities:nil];
     UIPopoverPresentationController *popover = vc.popoverPresentationController;
     if (popover) {
-        UIView *anchor = sourceView ?: self.view;
+        UIView *anchor = sourceView.window && sourceView.window == self.view.window ? sourceView : self.view;
         popover.sourceView = anchor;
         popover.sourceRect = anchor.bounds;
     }
@@ -22522,10 +22554,10 @@ void cyanide_present_contact(UIViewController *host)
                     }
                     case 2: [self showAppIconPicker]; break;
                     case 3: [self openViewLog]; break;
-                    case 4: [self openShareLog]; break;
+                    case 4:
                     case 5: {
                         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-                        [self openShareLiveLogFrom:cell];
+                        [self chooseDiagnosticShareFrom:cell live:(indexPath.row == 5)];
                         break;
                     }
                     case 6: [self presentLanguagePicker]; break;
