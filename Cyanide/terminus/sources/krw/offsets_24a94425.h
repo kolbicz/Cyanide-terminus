@@ -2351,6 +2351,10 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             offsets.thread_mach_exc_code = 0x3b8;
             offsets.thread_mach_exc_subcode = 0x3c0;
         });
+        if (TerminusResolvedTaskSharedSlideOffset) {
+            offsets.task_shared_region_slide =
+                TerminusResolvedTaskSharedSlideOffset;
+        }
         if (TerminusResolvedProcTaskOffset) {
             offsets.proc_task = TerminusResolvedProcTaskOffset;
         }

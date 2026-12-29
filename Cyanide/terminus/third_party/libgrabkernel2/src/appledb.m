@@ -67,19 +67,35 @@ static NSData *makeSynchronousRequest(NSString *url, NSError **error) {
 static NSString *bestLinkFromSources(NSArray<NSDictionary<NSString *, id> *> *sources, NSString *modelIdentifier, bool *isOTA) {
     NSMutableArray<NSDictionary<NSString *, id> *> *candidates = [NSMutableArray array];
     for (NSDictionary<NSString *, id> *source in sources) {
-        if (![source[@"deviceMap"] containsObject:modelIdentifier]) {
-            DBGLOG("Skipping source that does not include device: %s\n", [source[@"deviceMap"] componentsJoinedByString:@", "].UTF8String);
+        id deviceMap = source[@"deviceMap"];
+        if (![deviceMap isKindOfClass:[NSArray class]] ||
+            ![deviceMap containsObject:modelIdentifier]) {
+            DBGLOG("Skipping source that does not include device: %s\n",
+                   [[NSString stringWithFormat:@"%@", deviceMap] UTF8String]);
             continue;
         }
 
-        if (![@[@"ota", @"ipsw"] containsObject:source[@"type"]]) {
-            DBGLOG("Skipping source type: %s\n", [source[@"type"] UTF8String]);
+        // AppleDB may return "type" as a string or a one-element array.
+        id typeValue = source[@"type"];
+        NSString *type = nil;
+        if ([typeValue isKindOfClass:[NSString class]]) {
+            type = typeValue;
+        } else if ([typeValue isKindOfClass:[NSArray class]] &&
+                   [typeValue count] > 0 &&
+                   [[typeValue firstObject] isKindOfClass:[NSString class]]) {
+            type = [typeValue firstObject];
+        }
+        if (!type || !([@[@"ota", @"ipsw"] containsObject:type])) {
+            DBGLOG("Skipping source type: %s\n",
+                   [[NSString stringWithFormat:@"%@", typeValue] UTF8String]);
             continue;
         }
 
-        if ([source[@"type"] isEqualToString:@"ota"] && source[@"prerequisiteBuild"]) {
+        id prerequisiteBuild = source[@"prerequisiteBuild"];
+        if ([type isEqualToString:@"ota"] && prerequisiteBuild) {
             // ignore deltas
-            DBGLOG("Skipping OTA source with prerequisite build: %s\n", [source[@"prerequisiteBuild"] UTF8String]);
+            DBGLOG("Skipping OTA source with prerequisite build: %s\n",
+                   [[NSString stringWithFormat:@"%@", prerequisiteBuild] UTF8String]);
             continue;
         }
         [candidates addObject:source];
@@ -91,7 +107,15 @@ static NSString *bestLinkFromSources(NSArray<NSDictionary<NSString *, id> *> *so
     // The API order is not stable across builds, so choose by type.
     for (NSString *wantedType in @[@"ipsw", @"ota"]) {
         for (NSDictionary<NSString *, id> *source in candidates) {
-            if (![source[@"type"] isEqualToString:wantedType]) continue;
+            id typeValue = source[@"type"];
+            NSString *type = nil;
+            if ([typeValue isKindOfClass:[NSString class]]) {
+                type = typeValue;
+            } else if ([typeValue isKindOfClass:[NSArray class]] &&
+                       [typeValue count] > 0) {
+                type = [typeValue firstObject];
+            }
+            if (![type isEqualToString:wantedType]) continue;
             for (NSDictionary<NSString *, id> *link in source[@"links"]) {
                 NSURL *url = [NSURL URLWithString:link[@"url"]];
                 if ([hostsNeedingAuth containsObject:url.host]) {
@@ -111,7 +135,8 @@ static NSString *bestLinkFromSources(NSArray<NSDictionary<NSString *, id> *> *so
                 return link[@"url"];
             }
 
-            DBGLOG("No suitable links found for source: %s\n", [source[@"name"] UTF8String]);
+            DBGLOG("No suitable links found for source: %s\n",
+                   [[NSString stringWithFormat:@"%@", source[@"name"]] UTF8String]);
         }
     }
 
