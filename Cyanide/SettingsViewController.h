@@ -48,6 +48,7 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionAirDrop,
     SectionLiquidGlass,
     SectionCarrierAlias,
+    SectionCylinder,
     SectionCount,
 };
 
@@ -151,6 +152,8 @@ extern NSString * const kSettingsLockedPreviewsEnabled;
 extern NSString * const kSettingsSwitcherAutoCloseEnabled;
 extern NSString * const kSettingsCarrierAliasEnabled;
 extern NSString * const kSettingsCarrierAliasRules;
+extern NSString * const kSettingsCylinderEnabled;
+extern NSString * const kSettingsCylinderEffect;
 extern NSString * const kSettingsSwitcherAutoCloseBundles;
 // Launch Options: Installer toggles apply at once when kernel access is saved.
 extern NSString * const kSettingsInstallRightAway;
