@@ -1462,10 +1462,12 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
              *     stores in the guard AST path.
              * p_comm is at +0x55c and the 32-byte p_name at +0x56d; use
              * p_comm (always populated, 17 bytes) rather than p_name.
-             * allproc: no direct allproc consumer was found in this cache;
-             * keep it zero and use the verified PID hash path.  The
-             * by-name fallback therefore requires --rc-target-pid. */
-            offsets.allproc = 0;
+             * allproc: 0xfffffff00ad74580, from the proc_iterate
+             * allproc/zombproc loops in this exact kernelcache (the
+             * zombies are walked from the adjacent 0xfffffff00ad74588
+             * head). Live-verified on iPhone14,4-24A446: sandbox escape
+             * issued / and /private/var tokens and OTA writes succeeded. */
+            offsets.allproc = UINT64_C(0xfffffff00ad74580);
             offsets.pid_hash_descriptor = UINT64_C(0xfffffff00adb41f8);
             offsets.platform_task_policy = 0;
             offsets.proc_pid_hash_link = 0xa0;
