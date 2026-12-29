@@ -468,89 +468,44 @@ static bool pt_write_data_to_target(NSData *data,
         }
     }
 
-    if (lockedDirs[dir] == nil) {
-        NSMutableDictionary<NSString *, NSNumber *> *pending = pt_pending_dir_modes();
-        NSNumber *recorded = pending[dir];
-        // If a previous restore failed, `recorded` is the only copy of the
-        // original mode. Never overwrite it with the already-widened mode.
-        mode_t originalMode = recorded != nil ? (mode_t)recorded.unsignedIntValue
-                                               : dirStat.st_mode;   // keep S_IFDIR
-        lockedDirs[dir] = @(originalMode);
-        if (recorded == nil) {
-            pending[dir] = @(originalMode);
-            pt_save_pending_dir_modes(pending);
-        }
-        mode_t writableDirMode = S_IFDIR | (dirStat.st_mode & 07777) |
-                                 S_IWUSR | S_IXUSR;
-        if ((writableDirMode & 07777) != (dirStat.st_mode & 07777)) {
-            // Record the original mode BEFORE the kernel call. vnode_apfs_chmod
-            // sets the mode and then verifies it, so it can apply the change and
-            // still report failure — which would leave the folder widened with
-            // nothing recorded to restore.
-            if (pt_chmod(dir.UTF8String, writableDirMode) != 0) {
-                log_user("[PASSCODE] Could not unlock the keypad folder for writing: %s.\n",
-                         dir.UTF8String);
-                return false;
-            }
-        }
+    struct stat fileStat = {0};
+    if (stat(targetPath.UTF8String, &fileStat) != 0 ||
+        !S_ISREG(fileStat.st_mode)) {
+        log_user("[PASSCODE] keypad target is unavailable: %s (errno=%d: %s).\n",
+                 targetPath.lastPathComponent.UTF8String,
+                 errno, strerror(errno));
+        return false;
+    }
+    (void)lockedDirs;
+
+    // Match Lara's proven write path: modify the existing cache file in place.
+    // TelephonyUI accepts a direct truncate/write while replacing the file via
+    // a temporary file and rename can be rejected even after sandbox access is
+    // available. The caller already saved the original and will roll it back
+    // if the read-back verification fails.
+    int fd = open(targetPath.fileSystemRepresentation, O_WRONLY | O_TRUNC | O_NOFOLLOW);
+    if (fd < 0) {
+        log_user("[PASSCODE] direct open failed for %s (errno=%d: %s).\n",
+                 targetPath.lastPathComponent.UTF8String, errno, strerror(errno));
+        return false;
     }
 
-    struct stat fileStat = {0};
-    bool existed = (stat(targetPath.UTF8String, &fileStat) == 0);
-    mode_t finalMode = existed ? (fileStat.st_mode & 07777) : 0644;
-    uid_t finalUid = existed ? fileStat.st_uid : dirStat.st_uid;
-    gid_t finalGid = existed ? fileStat.st_gid : dirStat.st_gid;
+    bool ok = pt_write_all(fd, data.bytes, data.length);
+    int writeError = ok ? 0 : errno;
+    if (ok && ftruncate(fd, (off_t)data.length) != 0) {
+        ok = false;
+        writeError = errno;
+    }
+    if (close(fd) != 0 && ok) {
+        ok = false;
+        writeError = errno;
+    }
 
-    NSString *tmpName = [NSString stringWithFormat:@".%@.cyanide.tmp",
-                         targetPath.lastPathComponent];
-    NSString *tmpPath = [dir stringByAppendingPathComponent:tmpName];
-
-    bool ok = false;
-    int fd = -1;
-    do {
-        unlink(tmpPath.UTF8String);
-        fd = open(tmpPath.UTF8String, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd < 0) {
-            log_user("[PASSCODE] Could not create a temp file in %s (errno=%d).\n",
-                     dir.UTF8String, errno);
-            break;
-        }
-        if (!cy_match_protection_class(fd, cy_protection_class_of(targetPath.UTF8String), "PASSCODE")) break;
-
-        if (!pt_write_all(fd, data.bytes, data.length)) break;
-
-        struct stat tmpStat = {0};
-        bool identityMatches = (fstat(fd, &tmpStat) == 0) &&
-                               tmpStat.st_uid == finalUid &&
-                               tmpStat.st_gid == finalGid &&
-                               ((tmpStat.st_mode & 07777) == finalMode);
-
-        if (close(fd) != 0) {
-            printf("[PASSCODE] close temp failed errno=%d\n", errno);
-            fd = -1;
-            break;
-        }
-        fd = -1;
-
-        if (!identityMatches) {
-            if (pt_chown(tmpPath.UTF8String, finalUid, finalGid) != 0) break;
-            if (pt_chmod(tmpPath.UTF8String, S_IFREG | finalMode) != 0) break;
-        }
-
-        if (rename(tmpPath.UTF8String, targetPath.UTF8String) != 0) {
-            log_user("[PASSCODE] Could not move the new art into place for %s (errno=%d).\n",
-                     targetPath.lastPathComponent.UTF8String, errno);
-            break;
-        }
-
-        // No per-file success line: this module's printf is mirrored into the
-        // in-app log by LogTextView.h, so one line per keypad file (40+ of them)
-        // would bury the run summary.
-        ok = true;
-    } while (0);
-
-    if (fd >= 0) close(fd);
-    if (!ok) unlink(tmpPath.UTF8String);
+    if (!ok) {
+        log_user("[PASSCODE] direct in-place write failed for %s (errno=%d: %s).\n",
+                 targetPath.lastPathComponent.UTF8String,
+                 writeError, strerror(writeError));
+    }
     return ok;
 }
 
