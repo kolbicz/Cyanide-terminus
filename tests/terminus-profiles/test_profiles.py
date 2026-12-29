@@ -46,6 +46,6 @@ for ident, machine, build in rows:
     seen.add(key)
     if not ok:
         print("FAIL identity", ident, machine, build); bad += 1
-print("ok  " if len(rows) == 108 == len(seen) else "FAIL", f"{len(rows)} identity rows")
-bad += len(rows) != 108 or len(seen) != 108
+print("ok  " if len(rows) == 109 == len(seen) else "FAIL", f"{len(rows)} identity rows")
+bad += len(rows) != 109 or len(seen) != 109
 sys.exit(bool(bad))

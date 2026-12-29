@@ -99,6 +99,7 @@ static const KRWTargetProfile kProfiles[] = {
     { .identifier = "iphone16,2-24B119", .machine = "iPhone16,2", .build = "24B119" },
     { .identifier = "iphone17,1-24B119", .machine = "iPhone17,1", .build = "24B119" },
     { .identifier = "iphone17,2-24B119", .machine = "iPhone17,2", .build = "24B119" },
+    { .identifier = "iphone17,2-24B5089g", .machine = "iPhone17,2", .build = "24B5089g" },
     { .identifier = "iphone17,4-24B119", .machine = "iPhone17,4", .build = "24B119" },
     { .identifier = "iphone17,3-24B119", .machine = "iPhone17,3", .build = "24B119" },
     { .identifier = "iphone17,5-24B119", .machine = "iPhone17,5", .build = "24B119" },

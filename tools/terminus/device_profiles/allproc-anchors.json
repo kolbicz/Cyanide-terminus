@@ -74,6 +74,10 @@
     "iphone15,3-24A446": {
       "allproc": "0xfffffff00ad28180",
       "source": "iPhone15,4 / 24A446 minus 0x230000: the same kernel build at another address, kernelcache sha256 21a5fb87331651900521616a94e0222f4ff8e6ed53af6679bea3a1f440271abb"
+    },
+    "iphone17,2-24B5089g": {
+      "allproc": "0xfffffff00b870500",
+      "source": "proc_iterate and rcfinder (10/10 sites) on the exact iPhone17,2 27.2 beta 2 24B5089g kernelcache, sha256 9fc96c31bd1f775ac894601a68f78817135289642c19626c3eabb80a5d2ffbc5; read live on that model"
     }
   }
 }
