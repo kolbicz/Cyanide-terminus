@@ -84,6 +84,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | --- | --- |
 | **Axon Lite** | Group Notification Center requests by app |
 | **App Switcher Grid** | Grid-style app switcher |
+| **Face ID Auto-Home** | Face ID unlock opens the Home Screen without timers; resets on respring |
 | **iPad Dock** | iPad-style Dock with the App Library button |
 | **Locked App Previews** | Notification previews for apps locked with Face ID (iOS 18+) |
 | **CarPlay without Siri** | Lifts iOS 18's "To use CarPlay, enable Siri" lock-out while Siri stays off, per connection: Control Center button, Shortcuts action (for a "When CarPlay connects" automation), `cyanide://carplay` or Run |

@@ -61,6 +61,7 @@
 #import "tweaks/livewp.h"
 #import "tweaks/gravitylite.h"
 #import "tweaks/appswitchergrid.h"
+#import "tweaks/faceid_autohome.h"
 #import "tweaks/floatingdock.h"
 #import "tweaks/locked_previews.h"
 #import "tweaks/switcher_autoclose.h"
@@ -631,6 +632,7 @@ static NSString * const kSettingsNiceBarLiteLayoutCenterX = @"NiceBarLiteLayoutC
 NSString * const kSettingsAxonLiteEnabled = @"AxonLiteEnabled";
 
 NSString * const kSettingsAppSwitcherGridEnabled = @"AppSwitcherGridEnabled";
+NSString * const kSettingsFaceIDAutoHomeEnabled = @"FaceIDAutoHomeEnabled";
 NSString * const kSettingsFloatingDockEnabled = @"FloatingDockEnabled";
 NSString * const kSettingsLockedPreviewsEnabled = @"LockedPreviewsEnabled";
 NSString * const kSettingsSwitcherAutoCloseEnabled = @"SwitcherAutoCloseEnabled";
@@ -1132,6 +1134,15 @@ static bool settings_stop_appswitchergrid_registered(BOOL springboardWillDie)
     return appswitchergrid_stop_in_session();
 }
 
+static bool settings_stop_faceid_autohome_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        faceidautohome_forget_remote_state();
+        return false;
+    }
+    return faceidautohome_stop_in_session();
+}
+
 static bool settings_stop_floatingdock_registered(BOOL springboardWillDie)
 {
     if (springboardWillDie) {
@@ -1305,6 +1316,8 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsAxonLiteEnabled, "Axon Lite", settings_request_axonlite_stop, settings_stop_axonlite_registered, axonlite_forget_remote_state, settings_axonlite_running, YES, YES },
         // BOTH NO: a one-time method swap that lives in SpringBoard on its own.
         { kSettingsAppSwitcherGridEnabled, "App Switcher Grid", NULL, settings_stop_appswitchergrid_registered, appswitchergrid_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: a one-time method swap with no timers or polling.
+        { kSettingsFaceIDAutoHomeEnabled, "Face ID Auto-Home", NULL, settings_stop_faceid_autohome_registered, faceidautohome_forget_remote_state, NULL, NO, NO },
         // BOTH NO, like Hide Labels: the iPad Dock lives in SpringBoard on its
         // own and doesn't need the RemoteCall session pinned open (which left
         // the hijacked thread in SpringBoard; killing Cyanide then crashed it
@@ -1671,6 +1684,7 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsSBCHideLabels,
             kSettingsLayoutExtrasEnabled,
             kSettingsSBToolsWithTweaks,
+            kSettingsFaceIDAutoHomeEnabled,
             kSettingsFloatingDockEnabled,
             kSettingsLockedPreviewsEnabled,
             kSettingsSwitcherAutoCloseEnabled,
@@ -10029,6 +10043,36 @@ static void settings_schedule_live_apply_for_key(NSString *key)
 
 
 
+    if ([key isEqualToString:kSettingsFaceIDAutoHomeEnabled]) {
+        if ([d boolForKey:kSettingsFaceIDAutoHomeEnabled] && g_springboard_rc_ready) {
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() ||
+                        ![d boolForKey:kSettingsFaceIDAutoHomeEnabled] ||
+                        !g_springboard_rc_ready) return;
+                    bool ok = faceidautohome_apply_in_session();
+                    settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled,
+                                                ok && [d boolForKey:kSettingsFaceIDAutoHomeEnabled]);
+                    printf("[SETTINGS] live Face ID Auto-Home apply result=%d\n", ok);
+                }
+                settings_notify_package_queue_changed_async();
+            });
+        } else if (![d boolForKey:kSettingsFaceIDAutoHomeEnabled]) {
+            settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (g_springboard_rc_ready) {
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                    @synchronized (settings_rc_lock()) {
+                        if (g_springboard_rc_ready) faceidautohome_stop_in_session();
+                    }
+                });
+            } else {
+                faceidautohome_forget_remote_state();
+            }
+        }
+        return;
+    }
+
     if (settings_key_is_appswitchergrid(key)) {
         if ([d boolForKey:kSettingsAppSwitcherGridEnabled] && g_springboard_rc_ready) {
             dispatch_async(dispatch_get_global_queue(0, 0), ^{
@@ -10667,6 +10711,7 @@ void settings_register_defaults(void)
         kSettingsLiveWPVideoPath: @"",
 
         kSettingsAppSwitcherGridEnabled: @NO,
+        kSettingsFaceIDAutoHomeEnabled: @NO,
         kSettingsFloatingDockEnabled: @NO,
         kSettingsLockedPreviewsEnabled: @NO,
         kSettingsSwitcherAutoCloseEnabled: @NO,
@@ -10891,6 +10936,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL niceBarLiteEnabled = [d boolForKey:kSettingsNiceBarLiteEnabled];
             BOOL axonLiteEnabled = [d boolForKey:kSettingsAxonLiteEnabled];
             BOOL appSwitcherGridEnabled = [d boolForKey:kSettingsAppSwitcherGridEnabled];
+            BOOL faceIDAutoHomeEnabled = [d boolForKey:kSettingsFaceIDAutoHomeEnabled];
             BOOL floatingDockEnabled = [d boolForKey:kSettingsFloatingDockEnabled];
             BOOL lockedPreviewsEnabled = [d boolForKey:kSettingsLockedPreviewsEnabled];
             BOOL themerEnabled = [d boolForKey:kSettingsThemerEnabled];
@@ -10905,6 +10951,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runNiceBarLite = settings_enabled_tweak_should_run(d, kSettingsNiceBarLiteEnabled, springBoardPendingOnly);
             BOOL runAxonLite = settings_enabled_tweak_should_run(d, kSettingsAxonLiteEnabled, springBoardPendingOnly);
             BOOL runAppSwitcherGrid = settings_enabled_tweak_should_run(d, kSettingsAppSwitcherGridEnabled, springBoardPendingOnly);
+            BOOL runFaceIDAutoHome = settings_enabled_tweak_should_run(d, kSettingsFaceIDAutoHomeEnabled, springBoardPendingOnly);
             BOOL runFloatingDock = settings_enabled_tweak_should_run(d, kSettingsFloatingDockEnabled, springBoardPendingOnly);
             BOOL runLockedPreviews = settings_enabled_tweak_should_run(d, kSettingsLockedPreviewsEnabled, springBoardPendingOnly);
             BOOL relockPreviews = !lockedPreviewsEnabled && lockedpreviews_relock_pending();
@@ -10954,7 +11001,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 forceSpringBoardRefresh = NO;
                 if (runCarPlaySiri) resetPowercuff = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFaceIDAutoHome || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             if (oneConnection && needsSpringBoard && runPowercuff && !settings_tweak_needs_apply(kSettingsPowercuffEnabled)) {
                 runPowercuff = NO;   // a full run; it's still in effect
@@ -10994,6 +11041,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAxonLite) total++;
             if (runGravityLite) total++;
             if (runAppSwitcherGrid) total++;
+            if (runFaceIDAutoHome) total++;
             if (runFloatingDock) total++;
             if (runLockedPreviews || relockPreviews) total++;
             if (runAutoClose) total++;
@@ -11018,6 +11066,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runNiceBarLite) [enabledTweaks addObject:@"nicebar"];
             if (runAxonLite) [enabledTweaks addObject:@"axon"];
             if (runAppSwitcherGrid) [enabledTweaks addObject:@"app-switcher-grid"];
+            if (runFaceIDAutoHome) [enabledTweaks addObject:@"faceid-autohome"];
             if (runFloatingDock) [enabledTweaks addObject:@"ipad-dock"];
             if (runLockedPreviews) [enabledTweaks addObject:@"locked-previews"];
             if (runAutoClose) [enabledTweaks addObject:@"switcher-autoclose"];
@@ -11855,6 +11904,24 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                         if (!ok) [runWarnings addObject:@"App Switcher Grid"];
                     } else if (!appSwitcherGridEnabled) {
                         appswitchergrid_stop_in_session();
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
+                    if (runFaceIDAutoHome) {
+                        settings_progress(&step, total, "Enabling Face ID Auto-Home");
+                        bool ok = faceidautohome_apply_in_session();
+                        settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled,
+                                                    ok && [d boolForKey:kSettingsFaceIDAutoHomeEnabled]);
+                        printf("[SETTINGS] Face ID Auto-Home result=%d\n", ok);
+                        log_user("%s Face ID Auto-Home %s.\n",
+                                 ok ? "[OK]" : "[WARN]",
+                                 ok ? "enabled" : "did not apply cleanly");
+                        if (!ok) [runWarnings addObject:@"Face ID Auto-Home"];
+                    } else if (!faceIDAutoHomeEnabled) {
+                        faceidautohome_stop_in_session();
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -17944,6 +18011,27 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)faceIDAutoHomeRows
+{
+    BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsFaceIDAutoHomeEnabled];
+    BOOL applied = settings_tweak_is_applied(kSettingsFaceIDAutoHomeEnabled);
+    NSString *status = applied ? @"Armed" : (enabled ? @"Queued" : @"Off");
+    return @[
+        @{ @"kind": @"info",
+           @"title": [NSString stringWithFormat:@"Status: %@", status],
+           @"subtitle": @"A matching Face ID now completes the unlock and opens the Home Screen. This is one native SpringBoard method patch with no timers or polling." },
+        @{ @"kind": @"toggle",
+           @"key": kSettingsFaceIDAutoHomeEnabled,
+           @"title": @"Auto-open after Face ID",
+           @"subtitle": @"Off by default. The patch lives in SpringBoard until it exits or the device resprings." },
+        @{ @"kind": @"button",
+           @"title": @"Restore Stock Face ID Unlock",
+           @"subtitle": @"Turns this feature off and restores the original SpringBoard method when a live session is available.",
+           @"action": @"faceidautohome-restore",
+           @"destructive": @YES },
+    ];
+}
+
 - (NSArray<NSDictionary *> *)floatingDockRows
 {
     BOOL applied = settings_tweak_is_applied(kSettingsFloatingDockEnabled);
@@ -18210,6 +18298,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionNiceBarLite: return self.nicebarLiteRows;
         case SectionAxonLite:  return self.axonLiteRows;
         case SectionAppSwitcherGrid: return self.appSwitcherGridRows;
+        case SectionFaceIDAutoHome: return self.faceIDAutoHomeRows;
         case SectionFloatingDock: return self.floatingDockRows;
         case SectionFastLockXLite: return settings_fastlockx_lite_install_allowed() ? self.fastLockXLiteRows : @[];
         case SectionGravityLite: return self.gravityLiteRows;
@@ -18254,6 +18343,7 @@ static const NSInteger kPasscodePreviewRow = 1;
 #endif
         @{ @"title": @"Gravity Lite",       @"icon": @"arrow.down.circle.fill",              @"color": [UIColor systemGreenColor],  @"section": @(SectionGravityLite) },
         @{ @"title": @"App Switcher Grid",  @"icon": @"square.grid.2x2.fill",                @"color": [UIColor systemOrangeColor], @"section": @(SectionAppSwitcherGrid) },
+        @{ @"title": @"Face ID Auto-Home",  @"icon": @"lock.open.fill",                      @"color": [UIColor systemGreenColor],  @"section": @(SectionFaceIDAutoHome) },
         @{ @"title": @"iPad Dock",          @"icon": @"dock.rectangle",                      @"color": [UIColor systemBlueColor],   @"section": @(SectionFloatingDock) },
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
         @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
@@ -23462,6 +23552,38 @@ void cyanide_present_contact(UIViewController *host)
                 settings_post_actions_complete_async(flxOK, flxMessage);
             }
         });
+        return;
+    }
+
+    if (indexPath.section == SectionFaceIDAutoHome) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        if (![row[@"kind"] isEqualToString:@"button"]) return;
+        NSString *action = row[@"action"];
+        if ([action isEqualToString:@"faceidautohome-restore"]) {
+            NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+            [d setBool:NO forKey:kSettingsFaceIDAutoHomeEnabled];
+            [d synchronize];
+            settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (!g_springboard_rc_ready) {
+                faceidautohome_forget_remote_state();
+                log_user("[AUTOHOME] Face ID Auto-Home disabled. No active SpringBoard session was available; respring restores stock unlock.\n");
+                [self reloadSectionOrAll:SectionFaceIDAutoHome];
+                return;
+            }
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
+                    bool ok = faceidautohome_stop_in_session();
+                    log_user("%s Face ID Auto-Home restore %s.\n",
+                             ok ? "[OK]" : "[WARN]",
+                             ok ? "completed" : "did not find an active patch; respring restores stock unlock");
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self reloadSectionOrAll:SectionFaceIDAutoHome];
+                });
+            });
+        }
         return;
     }
 
