@@ -71,36 +71,60 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
     return self;
 }
 
+- (void)installDecryptSearchBar
+{
+    if (self.tool != LaraToolDecrypt || !self.isViewLoaded || !self.decryptSearchBar) return;
+
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (width <= 0) width = CGRectGetWidth(self.view.bounds);
+    if (width <= 0) return;
+
+    CGRect frame = self.decryptSearchBar.frame;
+    frame.size.width = width;
+    frame.size.height = 56;
+    self.decryptSearchBar.frame = frame;
+
+    // UITableView can discard/re-layout its tableHeaderView during the initial
+    // async app-list reload. Reattach it whenever the view is laid out or the
+    // list is refreshed, rather than relying on the first assignment alone.
+    if (self.tableView.tableHeaderView != self.decryptSearchBar) {
+        self.tableView.tableHeaderView = self.decryptSearchBar;
+    } else {
+        self.tableView.tableHeaderView.frame = frame;
+    }
+}
+
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-    if (self.tool == LaraToolDecrypt && self.decryptSearchBar &&
-        self.decryptSearchBar.frame.size.width != self.tableView.bounds.size.width) {
-        CGRect frame = self.decryptSearchBar.frame;
-        frame.size.width = self.tableView.bounds.size.width;
-        self.decryptSearchBar.frame = frame;
-        self.tableView.tableHeaderView = self.decryptSearchBar;
-    }
+    [self installDecryptSearchBar];
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    [self installDecryptSearchBar];
 }
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
     if (self.tool == LaraToolPerformanceHUD || self.tool == LaraToolHiddenSettings) [self readState];
-    if (self.tool == LaraToolJIT || self.tool == LaraToolAppLimit || self.tool == LaraToolCards ||
-        self.tool == LaraToolDecrypt) [self listJITApps];
     if (self.tool == LaraToolFonts) self.fonts = fontow_imported_fonts();
     if (self.tool == LaraToolDecrypt) {
         self.decryptSearchText = @"";
-        self.decryptSearchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 56)];
+        self.decryptSearchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 56)];
         self.decryptSearchBar.placeholder = @"Search apps";
         self.decryptSearchBar.delegate = self;
         self.decryptSearchBar.autocapitalizationType = UITextAutocapitalizationTypeNone;
         self.decryptSearchBar.autocorrectionType = UITextAutocorrectionTypeNo;
         self.decryptSearchBar.searchBarStyle = UISearchBarStyleMinimal;
-        self.decryptSearchBar.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 56);
-        self.tableView.tableHeaderView = self.decryptSearchBar;
+        [self installDecryptSearchBar];
     }
+    // Install the header before starting the asynchronous listing. The first
+    // reload can happen immediately and must not race the search-bar setup.
+    if (self.tool == LaraToolJIT || self.tool == LaraToolAppLimit || self.tool == LaraToolCards ||
+        self.tool == LaraToolDecrypt) [self listJITApps];
 }
 
 #pragma mark Font Overwrite
@@ -277,6 +301,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 if (!me) return;
                 me.jitApps = apps;
                 [me.tableView reloadData];
+                [me installDecryptSearchBar];
             });
             return YES;
         }, ^(BOOL ok, NSString *message) {
@@ -296,6 +321,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
             [me listedWithStatus:me.jitApps.count ? nil : emptyMsg
                          problem:ok ? nil : (message ?: @"The app list could not be read.")];
             [me.tableView reloadData];
+            [me installDecryptSearchBar];
         });
         return;
     }
@@ -367,6 +393,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                         : @"No app here can get JIT. It only works for apps installed with a development profile (get-task-allow), e.g. sideloaded with a developer certificate."
                               problem:apps ? nil : (listErr ?: @"The list could not be read.")];
                 [me2.tableView reloadData];
+                [me2 installDecryptSearchBar];
             });
         });
     });
