@@ -33,7 +33,7 @@ static const LaraHUDMode kLaraHUDModes[] = {
 };
 static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraHUDModes[0]);
 
-@interface LaraViewController () <PHPickerViewControllerDelegate, UIDocumentPickerDelegate>
+@interface LaraViewController () <PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UISearchBarDelegate>
 @property (nonatomic) LaraTool tool;
 @property (nonatomic) BOOL busy;
 @property (nonatomic) int hudMode;                   // -1 off, -2 unknown
@@ -42,6 +42,8 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
 @property (nonatomic, strong) NSDictionary *pickingCard;          // card whose image is being picked
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *sbConfig;   // SpringBoard Tools choices
 @property (nonatomic, copy) NSArray<NSString *> *fonts;          // Font Overwrite: imported fonts
+@property (nonatomic, copy) NSString *decryptSearchText;
+@property (nonatomic, strong) UISearchBar *decryptSearchBar;
 @end
 
 @implementation LaraViewController
@@ -69,6 +71,18 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
     return self;
 }
 
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    if (self.tool == LaraToolDecrypt && self.decryptSearchBar &&
+        self.decryptSearchBar.frame.size.width != self.tableView.bounds.size.width) {
+        CGRect frame = self.decryptSearchBar.frame;
+        frame.size.width = self.tableView.bounds.size.width;
+        self.decryptSearchBar.frame = frame;
+        self.tableView.tableHeaderView = self.decryptSearchBar;
+    }
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
@@ -76,6 +90,17 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
     if (self.tool == LaraToolJIT || self.tool == LaraToolAppLimit || self.tool == LaraToolCards ||
         self.tool == LaraToolDecrypt) [self listJITApps];
     if (self.tool == LaraToolFonts) self.fonts = fontow_imported_fonts();
+    if (self.tool == LaraToolDecrypt) {
+        self.decryptSearchText = @"";
+        self.decryptSearchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 56)];
+        self.decryptSearchBar.placeholder = @"Search apps";
+        self.decryptSearchBar.delegate = self;
+        self.decryptSearchBar.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        self.decryptSearchBar.autocorrectionType = UITextAutocorrectionTypeNo;
+        self.decryptSearchBar.searchBarStyle = UISearchBarStyleMinimal;
+        self.decryptSearchBar.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 56);
+        self.tableView.tableHeaderView = self.decryptSearchBar;
+    }
 }
 
 #pragma mark Font Overwrite
@@ -405,6 +430,30 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
     } done:^(BOOL ok) { [weakSelf.prefStates setDictionary:states]; }];
 }
 
+#pragma mark App Decrypt Search
+
+- (NSArray<NSDictionary *> *)filteredDecryptApps
+{
+    NSString *query = [self.decryptSearchText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!query.length) return self.jitApps ?: @[];
+    NSPredicate *match = [NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
+        NSString *haystack = [[NSString stringWithFormat:@"%@ %@ %@", app[@"name"] ?: @"", app[@"bundleID"] ?: @"", app[@"version"] ?: @""] lowercaseString];
+        return [haystack containsString:query.lowercaseString];
+    }];
+    return [(self.jitApps ?: @[]) filteredArrayUsingPredicate:match];
+}
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText
+{
+    self.decryptSearchText = searchText ?: @"";
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar
+{
+    [searchBar resignFirstResponder];
+}
+
 #pragma mark Table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
@@ -530,7 +579,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
     if (self.tool == LaraToolAppLimit) return section == 0 ? (self.jitApps ? 1 : 0) : (NSInteger)self.jitApps.count;
-    if (self.tool == LaraToolDecrypt) return section == 0 ? 1 : (NSInteger)self.jitApps.count;
+    if (self.tool == LaraToolDecrypt) return section == 0 ? 1 : (NSInteger)[self filteredDecryptApps].count;
     switch (self.tool) {
         case LaraToolPerformanceHUD: return kLaraHUDModeCount;
         case LaraToolDebugOverlay:
@@ -748,7 +797,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
                 break;
             }
-            NSDictionary *app = self.jitApps[indexPath.row];
+            NSDictionary *app = [self filteredDecryptApps][indexPath.row];
             c.text = app[@"name"];
             c.secondaryText = [NSString stringWithFormat:@"%@ · %@", app[@"bundleID"], app[@"version"]];
             c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
@@ -854,7 +903,7 @@ static const NSInteger kLaraHUDModeCount = sizeof(kLaraHUDModes) / sizeof(kLaraH
                 [self.navigationController pushViewController:[[FileBrowserViewController alloc] initWithPath:app_decrypt_output_dir()]
                                                      animated:YES];
             } else {
-                [self confirmDecrypt:self.jitApps[indexPath.row]];
+                [self confirmDecrypt:[self filteredDecryptApps][indexPath.row]];
             }
             break;
         case LaraToolJIT: {
