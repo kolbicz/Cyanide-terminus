@@ -18,6 +18,11 @@ typedef struct {
     CGSize page, screen;
     long columns, rows, maxIcons;
     double looseness;      // 0 or 1: exact to the eye; more: fewer keyframes
+    // Where the first cell is and how far apart cells are. 0 if not known: then
+    // rows are told apart by the icons themselves, so an empty one isn't seen.
+    // Columns can go right to left, with a negative width.
+    CGPoint firstCell;
+    CGSize cellPitch;
 } CylGeometry;
 
 // What happens to one layer from "one page to the right" (time 0) through "in
@@ -32,6 +37,7 @@ typedef struct {
 @property (nonatomic) CylTrack *page;                  // nil if icons move by themselves
 @property (nonatomic) NSArray<CylTrack *> *icons;      // in the order given; nil if only the page moves
 @property (nonatomic) NSUInteger keyframes;
+@property (nonatomic) BOOL tilts;                      // some edge is ever not upright or level
 @end
 
 // Effects are named "author/effect", or just "effect" for Cyanide's own.

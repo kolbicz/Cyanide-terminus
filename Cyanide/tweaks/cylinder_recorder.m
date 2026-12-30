@@ -165,16 +165,9 @@ static int cyl_scale(lua_State *L)
     return 0;
 }
 
-// Cylinder's idea of a transformed view's size: its frame without the scale.
-static CGSize cyl_size(CylEntry *entry)
-{
-    CATransform3D t = entry->layer.transform;
-    CGSize bounds = entry->layer.bounds.size;
-    bool flat = !t.m12 && !t.m13 && !t.m14 && !t.m21 && !t.m23 && !t.m24 && !t.m31 && !t.m32 && !t.m34 && t.m44 == 1;
-    if (flat) return CGSizeMake(copysign(bounds.width, t.m11), copysign(bounds.height, t.m22));
-    CGSize frame = entry->layer.frame.size;
-    return CGSizeMake(frame.width / t.m11, frame.height / t.m22);
-}
+// A view's own size, whatever the scripts did to it. Taken from its frame it is
+// infinite once the view is seen edge-on, which stopped the next effect.
+static CGSize cyl_size(CylEntry *entry) { return entry->layer.bounds.size; }
 
 static int cyl_center(lua_State *L)
 {
@@ -596,6 +589,18 @@ static void cyl_entry(CylEntry *entry, CylStage *stage, CALayer *layer, CGRect f
     entry->layerHandle = (CylHandle){ true, entry };
 }
 
+// Which row or column something is in, from where its top left corner is.
+static long cyl_cell_index(double at, double first, double pitch, long count)
+{
+    return MIN(MAX(lround((at - first) / pitch), 0), MAX(count, 1) - 1);
+}
+
+// Whether a layer's edges stay upright and level, so they need no smoothing.
+static bool cyl_is_straight(const CATransform3D *t)
+{
+    return fabs(t->m12) < 1e-6 && fabs(t->m21) < 1e-6 && fabs(t->m14) < 1e-9 && fabs(t->m24) < 1e-9;
+}
+
 CylRecording *cyl_record(NSArray<NSString *> *effects, CylGeometry geometry, NSArray<NSValue *> *icons,
                          BOOL onIcons, NSString **error)
 {
@@ -616,14 +621,17 @@ CylRecording *cyl_record(NSArray<NSString *> *effects, CylGeometry geometry, NSA
         const CGRect frame = icons[i].CGRectValue;
         [layers addObject:[CALayer layer]];
         cyl_entry(&stage.icons[i], &stage, layers.lastObject, frame);
-        stage.icons[i].column = (long)floor(frame.origin.x / (w / MAX(geometry.columns, 1)));
+        stage.icons[i].column = geometry.cellPitch.width != 0
+            ? cyl_cell_index(frame.origin.x, geometry.firstCell.x, geometry.cellPitch.width, geometry.columns)
+            : (long)floor(frame.origin.x / (w / MAX(geometry.columns, 1)));
     }
     // Rows: icons come in reading order, so a new one starts where the top drops.
     long row = -1;
     double top = -INFINITY;
     for (NSUInteger i = 0; i < count; i++) {
         if (icons[i].CGRectValue.origin.y > top + 8) { row++; top = icons[i].CGRectValue.origin.y; }
-        stage.icons[i].row = row;
+        stage.icons[i].row = geometry.cellPitch.height > 0
+            ? cyl_cell_index(top, geometry.firstCell.y, geometry.cellPitch.height, geometry.rows) : row;
     }
 
     // One block of samples for the page, then one for each icon.
@@ -677,6 +685,9 @@ CylRecording *cyl_record(NSArray<NSString *> *effects, CylGeometry geometry, NSA
     } else {
         recording = [CylRecording new];
         NSUInteger keyframes = 0;
+        // The page's part too: it tilts the icons on it.
+        for (NSUInteger k = 0; !recording.tilts && k < steps * (count + 1); k++)
+            recording.tilts = alphas[k] > CYL_INVISIBLE && !cyl_is_straight(&moves[k]);
         for (NSUInteger i = 0; i < count; i++) onIcons = onIcons || stage.icons[i].touched;
         if (!onIcons) {
             recording.page = cyl_track(&samples[0], geometry.page, &keyframes);

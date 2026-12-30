@@ -34,6 +34,8 @@ bool r_msg2_main_struct_ret(uint64_t o, const char *s, void *out, size_t n, cons
 {
     id obj = (__bridge id)(void *)o; SEL sel = sel_registerName(s);
     NSInvocation *i = [NSInvocation invocationWithMethodSignature:[obj methodSignatureForSelector:sel]];
+    const void *args[] = { a, b, c, d };
+    for (NSUInteger n = 2; n < i.methodSignature.numberOfArguments && n < 6; n++) if (args[n - 2]) [i setArgument:(void *)args[n - 2] atIndex:n];
     i.target = obj; i.selector = sel; [i invoke]; [i getReturnValue:out];
     return true;
 }
@@ -52,8 +54,10 @@ void log_write(const char *fmt, ...) { }
 
 @interface SBIconView : UILabel @end
 @implementation SBIconView @end
+typedef struct SBIconCoordinate { NSUInteger column, row; } SBIconCoordinate;
 @interface SBIconListView : UIView @end
 @implementation SBIconListView - (void)layoutIconsIfNeeded {}
+- (CGPoint)originForIconAtCoordinate:(SBIconCoordinate)c { const CGFloat w = self.bounds.size.width / 5; return CGPointMake(w * (c.column - 1.0) + (w - 56) / 2, 30 + (c.row - 1.0) * 86 + 1 / 3.0); }
 - (NSUInteger)iconColumnsForCurrentOrientation { return 5; } - (NSUInteger)iconRowsForCurrentOrientation { return 6; } - (NSUInteger)maximumIconCount { return 30; }
 @end
 @interface SBFolderView : UIView
@@ -73,6 +77,8 @@ static SBIconView *icon(int page, int i)
     SBIconView *v = [[SBIconView alloc] initWithFrame:CGRectMake(W / 5 * (i % 5) + (W / 5 - 56) / 2, 30 + (i / 5) * 86.0 + 1 / 3.0, 56, 56)];
     v.text = @(i + 1).stringValue; v.textAlignment = NSTextAlignmentCenter; v.textColor = UIColor.whiteColor; v.font = [UIFont boldSystemFontOfSize:22];
     v.layer.cornerRadius = 13; v.layer.masksToBounds = YES;
+    // The picture is some layers down, as in a real icon.
+    CALayer *image = [CALayer layer]; [image addSublayer:[CALayer layer]]; [v.layer addSublayer:image];
     v.layer.backgroundColor = [UIColor colorWithHue:fmod(i * .035 + page * .33, 1) saturation:.7 brightness:.95 alpha:1].CGColor;
     return v;
 }
@@ -111,23 +117,30 @@ static void test_changes(SBIconListView *p0)
 {
     printf("--- changes while it runs (Wave)\n");
     cylinder_apply_in_session(@"Wave");
+    NSString *key = @"cyanideCylinder";
+    // Page 1 is next to the one on screen, page 3 and the new one are not.
     SBIconView *added = icon(3, 12); [gFolder.iconListViews[3] addSubview:added];
+    SBIconView *next = icon(1, 12); UIView *p1 = gFolder.iconListViews[1]; [p1.subviews[12] removeFromSuperview]; [p1 addSubview:next];
     SBIconListView *newPage = page(4, 30); gFolder.iconListViews = [gFolder.iconListViews arrayByAddingObject:newPage];
     UIView *moved = p0.subviews[0]; CGPoint home = moved.center; moved.center = p0.subviews[29].center;
     UIView *wiped = p0.subviews[3]; [wiped.layer removeAllAnimations];
     gFolder.iconVisibilityHandling = 1;
     {
-        CFTimeInterval t0 = CACurrentMediaTime(); begin(); double first = (CACurrentMediaTime() - t0) * 1e3;
-        t0 = CACurrentMediaTime(); for (int i = 0; i < 20; i++) begin(); double usual = (CACurrentMediaTime() - t0) * 1e3 / 20;
+        CFTimeInterval t0 = CACurrentMediaTime(); begin(); double first = (CACurrentMediaTime() - t0) * 1e3; end();
+        double usual = 0;
+        for (int i = 0; i < 20; i++) { t0 = CACurrentMediaTime(); begin(); usual += (CACurrentMediaTime() - t0) * 1e3 / 20; if (i < 19) end(); }
         printf("      swipe start: %.2f ms with changes, %.2f ms without\n", first, usual);
     }
     CHECK(gFolder.iconVisibilityHandling == 2, "asks for every page's icons again");
-    NSString *key = @"cyanideCylinder";
-    CHECK([added.layer animationForKey:key] != nil, "an added icon gets the effect");
-    CHECK([newPage.subviews[5].layer animationForKey:key] != nil && newPage.layer.speed == 0, "an added page gets the effect");
+    CHECK([next.layer animationForKey:key] != nil, "an icon added to the next page gets the effect as a swipe begins");
+    CHECK(newPage.layer.speed == 0, "an added page is stopped with the others");
     CHECK([wiped.layer animationForKey:key] != nil, "an icon that lost its animation gets it back");
     CHECK([moved.layer animationForKey:key] != nil && [[moved.layer valueForKey:@"cylKey"] isEqual:[p0.subviews[29].layer valueForKey:@"cylKey"]], "a moved icon gets the one for its new place");
-    moved.center = home;
+    spin(.5);
+    CHECK(![added.layer animationForKey:key], "far pages wait until the swipe is over, however long it takes");
+    end(); spin(.5);
+    CHECK([added.layer animationForKey:key] != nil && [newPage.subviews[5].layer animationForKey:key] != nil, "and get the effect after it");
+    moved.center = home; begin();
     gScroll.contentOffset = CGPointMake(1.5 * W, 0); spin(.05); end();
     CHECK(p0.layer.speed == 0, "a scroll that stops between pages stays in the effect");
     gScroll.contentOffset = CGPointMake(W, 0); end();
@@ -142,11 +155,36 @@ static void test_changes(SBIconListView *p0)
     CHECK(p0.layer.speed == 1, "another screen width leaves it off"); gScroll.frame = f; gScroll.contentOffset = CGPointMake(W, 0);
 
     state = nil; tick = nil;
-    CHECK(cylinder_stop_in_session(), "turns off");
+    end(); // still has `tidy` waiting: turning off must cancel it
+    CHECK(cylinder_stop_in_session(), "turns off"); spin(.5);
     int left = 0; for (UIView *l in gFolder.iconListViews) { left += l.layer.animationKeys.count + (l.layer.speed != 1) + (l.layer.timeOffset != 0); for (UIView *v in l.subviews) left += v.layer.animationKeys.count + ([v.layer valueForKey:@"cylKey"] != nil); }
     CHECK(left == 0 && gFolder.iconVisibilityHandling == 1 && ![gScroll.layer valueForKey:@"cylState"], "leaves nothing behind (%d)", left);
     begin(); gScroll.contentOffset = CGPointMake(1.5 * W, 0); spin(.05); CHECK(CATransform3DIsIdentity(shown(p0.subviews[4]).transform), "swipes are plain again"); gScroll.contentOffset = CGPointMake(W, 0);
 
+    printf("--- edges\n");
+    __block int smooth = 0, marked = 0, all = 0;
+    void (^count)(void) = ^{
+        smooth = marked = all = 0;
+        for (UIView *l in gFolder.iconListViews) for (UIView *v in l.subviews)
+            for (CALayer *x = v.layer; x; x = x.sublayers.firstObject) { all++; smooth += x.allowsEdgeAntialiasing; marked += [x valueForKey:@"cylSmooth"] != nil; }
+    };
+    CALayer *own = p0.subviews[2].layer.sublayers[0]; own.allowsEdgeAntialiasing = YES;   // SpringBoard's own choice stays
+    cylinder_apply_in_session(@"Wave"); count(); CHECK(smooth == 1, "an effect that keeps icons upright leaves edges alone (%d)", smooth);
+    for (NSString *e in @[@"Cube", @"Spin"]) {
+        cylinder_apply_in_session(e); count();
+        CHECK(smooth == all && all > 250, "%s smooths every layer of every icon (%d of %d)", e.UTF8String, smooth, all);
+        SBIconView *late = icon(3, 20); [gFolder.iconListViews[3] addSubview:late]; begin(); end(); spin(.5);
+        CHECK(late.layer.allowsEdgeAntialiasing && late.layer.sublayers[0].sublayers[0].allowsEdgeAntialiasing, "and of one that is added");
+        [late removeFromSuperview];
+        cylinder_stop_in_session(); count();
+        CHECK(smooth == 1 && own.allowsEdgeAntialiasing && marked == 0, "and puts them back (%d, %d marks)", smooth, marked);
+    }
+    own.allowsEdgeAntialiasing = NO;
+
+    // What 2.0.10 left in SpringBoard had one thing fewer in its state.
+    cylinder_apply_in_session(@"Wave"); spin(.5);
+    [[gScroll.layer valueForKey:@"cylState"] removeLastObject];
+    CHECK(cylinder_stop_in_session() && ![gScroll.layer valueForKey:@"cylState"] && p0.layer.speed == 1, "removes the effect an older Cyanide installed");
 }
 
 static void test(void)

@@ -101,7 +101,7 @@ int main(int argc, char **argv)
         int parts = argc > 2 ? atoi(argv[2]) : 1;
         if (parts < 1) parts = 1;
         CylGeometry g = { { 440, 700 }, { 440, 956 }, 4, 6, 24 };
-        NSArray *layouts = @[grid(24, false), grid(17, true), grid(3, false), @[]];
+        NSArray *layouts = @[grid(24, false), grid(17, true), grid(3, false), @[], grid(1, false)];
         NSArray<NSString *> *all = cyl_all_effects();
         if (part == 0) {
             if (all.count != 71) { printf("FAIL: %lu effects, not 71\n", (unsigned long)all.count); gFailures++; }
@@ -112,13 +112,13 @@ int main(int argc, char **argv)
             if (getenv("ONLY") && ![all[e] containsString:@(getenv("ONLY"))]) continue;
             @autoreleasepool {
                 gWorst = gWorstAlpha = gBack = 0; gBackSteps = 0;
-                NSString *problem = nil; NSUInteger keys[4] = {0}; CylRecording *first = nil; double ms = 0;
+                NSString *problem = nil; NSUInteger keys[5] = {0}; CylRecording *first = nil; double ms = 0;
                 for (NSUInteger l = 0; l < layouts.count && !problem; l++) {
                     CFTimeInterval t0 = CACurrentMediaTime();
                     CylRecording *r = cyl_record(@[all[e]], g, layouts[l], first.icons != nil, &problem);
                     if (l == 0) { first = r; ms = (CACurrentMediaTime() - t0) * 1e3; }
                     keys[l] = r.keyframes;
-                    if (l < 3 && r && (r.icons != nil) != (first.icons != nil)) problem = @"moves icons on some pages only";
+                    if (l != 3 && r && (r.icons != nil) != (first.icons != nil)) problem = @"moves icons on some pages only";
                 }
                 NSUInteger bytes = first ? [[[NSKeyedArchiver archivedDataWithRootObject:first.icons ? [first.icons valueForKeyPath:@"@unionOfObjects.move"] : @[first.page.move ?: @0] requiringSecureCoding:NO error:nil] compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil] length] : 0;
                 bool ok = !problem && gWorst < 2 && gWorstAlpha < .03 && keys[0] > 0 && !([all[e] containsString:@"Cube"] && gBack > .02);
@@ -127,6 +127,35 @@ int main(int argc, char **argv)
                        first.icons ? "icons" : "page ", keys[0], keys[1], keys[2], bytes / 1024, gWorst, gAt, gWorstAlpha, gBack, gBackSteps, ms, problem.UTF8String ?: "");
                 if (argc > 3 && first) picture(first, layouts[0], [NSString stringWithFormat:@"%s/%02lu.png", argv[3], (unsigned long)e]);
             }
+        }
+        // Each effect after each other one: whatever the first leaves behind, the
+        // second has to cope with. An icon seen edge-on once stopped it. Three icons
+        // find the same faults as a full page.
+        __block int pairs = 0, broken = 0;
+        dispatch_apply(all.count * all.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
+            if ((int)(i % parts) != part || getenv("ONLY")) return;
+            NSString *problem = nil, *a = all[i / all.count], *b = all[i % all.count];
+            CylRecording *r = cyl_record(@[a, b], g, layouts[2], NO, &problem);
+            @synchronized (all) {
+                pairs++;
+                if (!r) { broken++; printf("FAIL: %s, then %s: %s\n", a.UTF8String, b.UTF8String, problem.UTF8String); }
+            }
+        });
+        gFailures += broken;
+        printf("%s %d of %d pairs of effects work\n", broken ? "FAIL:" : "ok:  ", pairs - broken, pairs);
+        if (part == 0) {
+            // Rows 0 and 3 of a page have icons, and a widget two rows tall is on
+            // the left of rows 4 and 5. Wave starts each row a little later.
+            CylGeometry real = g; real.firstCell = CGPointMake(27, 60); real.cellPitch = CGSizeMake(107.33, 105);
+            NSMutableArray *gaps = [NSMutableArray array]; NSArray *full = layouts[0];
+            for (int c = 0; c < 4; c++) [gaps addObject:full[c]];
+            for (int c = 12; c < 16; c++) [gaps addObject:full[c]];
+            NSArray *(^values)(NSArray *, int, CylGeometry) = ^(NSArray *icons, int at, CylGeometry geometry) {
+                return [cyl_record(@[@"Beta382/Rubik's Cube"], geometry, icons, YES, NULL).icons[at].move.values valueForKey:@"description"]; };
+            NSArray *want = values(full, 13, real);
+            if (![values(gaps, 5, real) isEqual:want]) { puts("FAIL: an empty row isn't counted"); gFailures++; } else puts("ok:   an empty row counts");
+            if ([values(gaps, 5, g) isEqual:want]) { puts("FAIL: the test for empty rows can't tell"); gFailures++; }
+            if (cyl_cell_index(349, 349, -107.33, 4) != 0 || cyl_cell_index(27, 349, -107.33, 4) != 3 || cyl_cell_index(900, 60, 105, 6) != 5) { puts("FAIL: cells"); gFailures++; }
         }
         if (part == 0) {
             NSString *problem = nil;
