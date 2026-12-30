@@ -160,6 +160,9 @@ extern NSString * const kSettingsCylinderEffect;
 extern NSString * const kSettingsSwitcherAutoCloseBundles;
 // Launch Options: Installer toggles apply at once when kernel access is saved.
 extern NSString * const kSettingsInstallRightAway;
+// Launch Options: after each apply run, set iPhone19,3 / 24A446's default
+// IPv4 TTL and IPv6 Hop Limit to 63. Off by default.
+extern NSString * const kSettingsHotspotTTL63Enabled;
 extern NSString * const kSettingsFastLockXLiteEnabled;
 
 extern NSString * const kSettingsGravityLiteEnabled;

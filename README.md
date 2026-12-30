@@ -124,6 +124,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | **Powercuff** | Underclock the CPU/GPU thermal pressure |
 | **Location Simulator** | CoreLocation static point simulation, plus a Location Services on/off switch |
 | **Supervision** | Mark the device as supervised (organization "Cyanide"), so supervised-only profile restrictions can be installed |
+| **Hotspot TTL / Hop Limit** | Experimental in-memory IPv4 TTL / IPv6 Hop Limit controls and diagnostics, validated only for iPhone 19,3 on iOS 27.0.1 (24A446) |
 
 ### Beta
 
