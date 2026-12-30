@@ -128,6 +128,7 @@ static const NSInteger kSecSnowBoardLite    = SectionSnowBoardLite;
 static const NSInteger kSecLiveWP           = SectionLiveWP;
 static const NSInteger kSecLocationSim      = SectionLocationSim;
 static const NSInteger kSecAppSwitcherGrid  = SectionAppSwitcherGrid;
+static const NSInteger kSecFaceIDAutoHome   = SectionFaceIDAutoHome;
 static const NSInteger kSecFloatingDock     = SectionFloatingDock;
 static const NSInteger kSecFastLockXLite    = SectionFastLockXLite;
 static const NSInteger kSecQuickLoader      = SectionQuickLoader;
@@ -361,6 +362,20 @@ static const NSInteger kSecCylinder         = SectionCylinder;
                                           isNew:NO];
         appSwitcherGrid.settingsSection = kSecAppSwitcherGrid;
         appSwitcherGrid.unstableWarning = @"Beta: patches SpringBoard runtime methods in memory. Respring restores stock, but unsupported builds may glitch the app switcher or crash SpringBoard. Re-run after any respring.";
+
+        Package *faceIDAutoHome = [[Package alloc] initWithIdentifier:@"com.darksword.faceid-autohome"
+                                           name:@"Face ID Auto-Home"
+                               shortDescription:@"Face ID unlock opens the Home Screen"
+                                longDescription:@"Native, timer-free Face ID unlock. A single one-time SpringBoard runtime patch lets a matching Face ID complete the unlock and open the Home Screen, the same way your manual swipe would.\n\nNothing polls or retries. The patch lives in memory until SpringBoard exits or the device resprings. It does not write system files.\n\nOff by default. Enable it here or in its settings page, then apply the tweaks; it arms again after each reboot/respring. You can turn it off or restore stock unlock behavior from its page."
+                                        version:version
+                                         author:@"Cyanide"
+                                       category:@"SpringBoard"
+                                     symbolName:@"lock.open.fill"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsFaceIDAutoHomeEnabled
+                                          isNew:YES];
+        faceIDAutoHome.settingsSection = kSecFaceIDAutoHome;
+        faceIDAutoHome.unstableWarning = @"Beta: patches one SpringBoard method in memory. Respring restores stock behavior. If an iOS update changes Face ID unlock, the patch may do nothing.";
 
         Package *floatingDock = [[Package alloc] initWithIdentifier:@"com.darksword.floatingdock"
                                            name:@"iPad Dock"
@@ -609,6 +624,7 @@ static const NSInteger kSecCylinder         = SectionCylinder;
             snowboardLite,
             liveWP,
             appSwitcherGrid,
+            faceIDAutoHome,
             floatingDock,
             lockedPreviews,
             carrierAlias,

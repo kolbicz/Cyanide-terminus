@@ -75,7 +75,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 
 | Tweak | What it does |
 | --- | --- |
-| **SBCustomizer** | Custom dock, grid, app placement, and page counts |
+| **SBCustomizer** | Custom dock, grid, app placement, page counts, and optional Home Screen + Dock layout memory |
 | **Home Layout Extras** | Extra home/dock padding and per-icon scaling |
 
 ### SpringBoard
@@ -84,6 +84,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | --- | --- |
 | **Axon Lite** | Group Notification Center requests by app |
 | **App Switcher Grid** | Grid-style app switcher |
+| **Face ID Auto-Home** | Face ID unlock opens the Home Screen without timers; resets on respring |
 | **iPad Dock** | iPad-style Dock with the App Library button |
 | **Locked App Previews** | Notification previews for apps locked with Face ID (iOS 18+) |
 | **CarPlay without Siri** | Lifts iOS 18's "To use CarPlay, enable Siri" lock-out while Siri stays off, per connection: Control Center button, Shortcuts action (for a "When CarPlay connects" automation), `cyanide://carplay` or Run |
@@ -123,6 +124,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | **Powercuff** | Underclock the CPU/GPU thermal pressure |
 | **Location Simulator** | CoreLocation static point simulation, plus a Location Services on/off switch |
 | **Supervision** | Mark the device as supervised (organization "Cyanide"), so supervised-only profile restrictions can be installed |
+| **Hotspot TTL / Hop Limit** | Experimental in-memory IPv4 TTL / IPv6 Hop Limit controls and diagnostics, validated only for iPhone 19,3 on iOS 27.0.1 (24A446) |
 
 ### Beta
 

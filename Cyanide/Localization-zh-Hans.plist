@@ -7490,6 +7490,82 @@ The effects are from Cylinder by Reed Weichler and Ryan Nair (MIT License), by t
 运行结束前，请保持 Cyanide 打开且屏幕点亮。效果仅在内存中生效，注销后会失效，直到下次运行 Cyanide。
 
 这些效果来自 Reed Weichler 和 Ryan Nair 的 Cylinder（MIT 许可证），各效果的作者见列表。根据滚动位置播放效果是 ossieandco 的创意 (lara-f2)。</string>
+		<key>Cloudflare</key>
+		<string>Cloudflare 节点</string>
+		<key>CacheFly</key>
+		<string>CacheFly 节点</string>
+		<key>OVHcloud</key>
+		<string>OVHcloud 节点</string>
+		<key>Hotspot Diagnostics</key>
+		<string>热点诊断</string>
+		<key>Run iPhone-only tests</key>
+		<string>运行 iPhone 本机测试</string>
+		<key>Ready. Turn Personal Hotspot off for the phone-only baseline.</key>
+		<string>已就绪。请关闭“个人热点”以测试仅手机本机的基线。</string>
+		<key>Stop tests</key>
+		<string>停止测试</string>
+		<key>Testing the iPhone's own connection...</key>
+		<string>正在测试 iPhone 本机连接…</string>
+		<key>Phone-only tests complete.</key>
+		<string>仅手机本机测试完成。</string>
+		<key>Testing %@ over HTTPS...</key>
+		<string>正在通过 HTTPS 测试 %@…</string>
+		<key>Stopped.</key>
+		<string>已停止。</string>
+		<key>Auto-apply Hotspot TTL 63</key>
+		<string>自动应用热点 TTL 63</string>
+		<key>Off by default. When on, every apply run sets the phone's default IPv4 TTL and IPv6 Hop Limit to 63 once kernel access is armed. This only affects tether detection that relies on an unexpected TTL or hop limit: it does not rewrite forwarded tether packets or in-transit ICMP/error packets, and it does not defeat DPI, QoS, or plan-level prioritization. Only validated for iPhone 19,3 on iOS 27.0.1 (24A446); other builds skip it. These are in-memory kernel values, so a reboot or respring restores both to 64. The Hotspot TTL / Hop Limit tool can still set or restore them manually.</key>
+		<string>默认关闭。开启后，每次应用时，在获得内核访问权限后会将该手机默认的 IPv4 TTL 和 IPv6 Hop Limit 设为 63。这只会影响依赖异常 TTL 或跳数限制的热点检测：不会改写转发的热点数据包或途中生成的 ICMP/错误数据包，也不会绕过 DPI、QoS 或套餐级优先级。仅在 iPhone 19,3 上的 iOS 27.0.1 (24A446) 验证过；其他版本会跳过。这些是内存中的内核值，重新启动或注销后都会恢复为 64。仍可在“热点 TTL / 跳数限制”工具中手动设置或恢复。</string>
+		<key>Remember icon layout</key>
+		<string>记住图标布局</string>
+		<key>Saves every Home Screen page and the Dock order, including the 5th Dock icon, after applying and puts them back on the next apply — even after a reboot.</key>
+		<string>应用后会保存每个主屏幕页面和程序坞顺序（包括第 5 个程序坞图标），并在下次应用时恢复——即使设备已重启。</string>
+		<key>Status: %@</key>
+		<string>状态：%@</string>
+		<key>A matching Face ID now completes the unlock and opens the Home Screen. This is one native SpringBoard method patch with no timers or polling.</key>
+		<string>匹配的 Face ID 现在会完成解锁并打开主屏幕。这是原生 SpringBoard 方法补丁，不使用计时器或轮询。</string>
+		<key>Auto-open after Face ID</key>
+		<string>Face ID 解锁后自动打开</string>
+		<key>Off by default. The patch lives in SpringBoard until it exits or the device resprings.</key>
+		<string>默认关闭。该补丁会驻留在 SpringBoard 中，直到 SpringBoard 退出或设备注销。</string>
+		<key>Restore Stock Face ID Unlock</key>
+		<string>恢复系统原始 Face ID 解锁</string>
+		<key>Turns this feature off and restores the original SpringBoard method when a live session is available.</key>
+		<string>关闭此功能，并在有活动会话时恢复原始 SpringBoard 方法。</string>
+		<key>Remember layout</key>
+		<string>记住布局</string>
+		<key>Face ID Auto-Home</key>
+		<string>Face ID 自动回主屏幕</string>
+		<key>Hotspot TTL / Hop Limit</key>
+		<string>热点 TTL / 跳数限制</string>
+		<key>Could not read the default IPv4 TTL or IPv6 Hop Limit. Run the Terminus exploit from Home, then try again.</key>
+		<string>无法读取默认的 IPv4 TTL 或 IPv6 Hop Limit。请先从首页运行 Terminus 漏洞利用，然后重试。</string>
+		<key>The phone's default IPv4 TTL is currently %d and its IPv6 Hop Limit is %d.
+
+%@%@</key>
+		<string>此手机默认的 IPv4 TTL 当前为 %d，IPv6 Hop Limit 当前为 %d。
+
+%@%@</string>
+		<key>Set both to 63</key>
+		<string>两者都设为 63</string>
+		<key>Restore both to 64</key>
+		<string>两者都恢复为 64</string>
+		<key>Phone diagnostics</key>
+		<string>手机诊断</string>
+		<key>Face ID unlock opens the Home Screen</key>
+		<string>Face ID 解锁后打开主屏幕</string>
+		<key>Native, timer-free Face ID unlock. A single one-time SpringBoard runtime patch lets a matching Face ID complete the unlock and open the Home Screen, the same way your manual swipe would.
+
+Nothing polls or retries. The patch lives in memory until SpringBoard exits or the device resprings. It does not write system files.
+
+Off by default. Enable it here or in its settings page, then apply the tweaks; it arms again after each reboot/respring. You can turn it off or restore stock unlock behavior from its page.</key>
+		<string>原生、无计时器的 Face ID 解锁。一次性的 SpringBoard 运行时补丁会让匹配的 Face ID 完成解锁并打开主屏幕，效果等同于手动上滑。
+
+不会轮询或重试。补丁仅在内存中生效，直到 SpringBoard 退出或设备注销，不会写入系统文件。
+
+默认关闭。可在此处或设置页开启，然后应用插件；每次重启或注销后都需要重新启用。也可以在设置页关闭或恢复系统原始解锁行为。</string>
+		<key>Beta: patches one SpringBoard method in memory. Respring restores stock behavior. If an iOS update changes Face ID unlock, the patch may do nothing.</key>
+		<string>测试版：在内存中修改一个 SpringBoard 方法。注销后恢复系统原始行为。如果 iOS 更新改变了 Face ID 解锁方式，此补丁可能失效。</string>
 	</dict>
 </dict>
 </plist>

@@ -49,6 +49,7 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionLiquidGlass,
     SectionCarrierAlias,
     SectionCylinder,
+    SectionFaceIDAutoHome,
     SectionCount,
 };
 
@@ -101,6 +102,7 @@ extern NSString * const kSettingsSBCFirstPageIcons;
 extern NSString * const kSettingsSBCOtherPageIcons;
 extern NSString * const kSettingsSBCAutoDockApp;
 extern NSString * const kSettingsSBCDockAppBundleID;
+extern NSString * const kSettingsSBCRememberLayout;
 
 extern NSString * const kSettingsPowercuffEnabled;
 extern NSString * const kSettingsCarPlayWithoutSiriEnabled;
@@ -147,6 +149,7 @@ extern NSString * const kSettingsNiceBarLiteEnabled;
 extern NSString * const kSettingsAxonLiteEnabled;
 
 extern NSString * const kSettingsAppSwitcherGridEnabled;
+extern NSString * const kSettingsFaceIDAutoHomeEnabled;
 extern NSString * const kSettingsFloatingDockEnabled;
 extern NSString * const kSettingsLockedPreviewsEnabled;
 extern NSString * const kSettingsSwitcherAutoCloseEnabled;
@@ -157,6 +160,9 @@ extern NSString * const kSettingsCylinderEffect;
 extern NSString * const kSettingsSwitcherAutoCloseBundles;
 // Launch Options: Installer toggles apply at once when kernel access is saved.
 extern NSString * const kSettingsInstallRightAway;
+// Launch Options: after each apply run, set iPhone19,3 / 24A446's default
+// IPv4 TTL and IPv6 Hop Limit to 63. Off by default.
+extern NSString * const kSettingsHotspotTTL63Enabled;
 extern NSString * const kSettingsFastLockXLiteEnabled;
 
 extern NSString * const kSettingsGravityLiteEnabled;

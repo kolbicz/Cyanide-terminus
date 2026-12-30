@@ -7,6 +7,7 @@
 #import "utils/legacy_release.h"
 #import "SettingsViewController.h"
 #import "ProcessTelemetryViewController.h"
+#import "HotspotDiagnosticsViewController.h"
 #import "ios27_availability.h"
 #import "MobileGestaltViewController.h"
 #import "TendiesViewController.h"
@@ -61,6 +62,7 @@
 #import "tweaks/livewp.h"
 #import "tweaks/gravitylite.h"
 #import "tweaks/appswitchergrid.h"
+#import "tweaks/faceid_autohome.h"
 #import "tweaks/floatingdock.h"
 #import "tweaks/locked_previews.h"
 #import "tweaks/switcher_autoclose.h"
@@ -482,6 +484,7 @@ NSString * const kSettingsSBCFirstPageIcons = @"SBCFirstPageIcons";
 NSString * const kSettingsSBCOtherPageIcons = @"SBCOtherPageIcons";
 NSString * const kSettingsSBCAutoDockApp = @"SBCAutoDockApp";
 NSString * const kSettingsSBCDockAppBundleID = @"SBCDockAppBundleID";
+NSString * const kSettingsSBCRememberLayout = @"SBCRememberLayout";
 
 NSString * const kSettingsPowercuffEnabled = @"PowercuffEnabled";
 NSString * const kSettingsCarPlayWithoutSiriEnabled = @"CarPlayWithoutSiriEnabled";
@@ -630,6 +633,7 @@ static NSString * const kSettingsNiceBarLiteLayoutCenterX = @"NiceBarLiteLayoutC
 NSString * const kSettingsAxonLiteEnabled = @"AxonLiteEnabled";
 
 NSString * const kSettingsAppSwitcherGridEnabled = @"AppSwitcherGridEnabled";
+NSString * const kSettingsFaceIDAutoHomeEnabled = @"FaceIDAutoHomeEnabled";
 NSString * const kSettingsFloatingDockEnabled = @"FloatingDockEnabled";
 NSString * const kSettingsLockedPreviewsEnabled = @"LockedPreviewsEnabled";
 NSString * const kSettingsSwitcherAutoCloseEnabled = @"SwitcherAutoCloseEnabled";
@@ -639,6 +643,7 @@ NSString * const kSettingsCylinderEnabled = @"CylinderEnabled";
 NSString * const kSettingsCylinderEffect = @"CylinderEffect";
 NSString * const kSettingsSwitcherAutoCloseBundles = @"SwitcherAutoCloseBundles";
 NSString * const kSettingsInstallRightAway = @"InstallRightAway";
+NSString * const kSettingsHotspotTTL63Enabled = @"HotspotTTL63Enabled";
 NSString * const kSettingsFastLockXLiteEnabled = @"FastLockXLiteEnabled";
 static NSString * const kSettingsFastLockXLiteBlockMusic = @"FastLockXLiteBlockMusic";
 static NSString * const kSettingsFastLockXLiteBlockFlashlight = @"FastLockXLiteBlockFlashlight";
@@ -1131,6 +1136,15 @@ static bool settings_stop_appswitchergrid_registered(BOOL springboardWillDie)
     return appswitchergrid_stop_in_session();
 }
 
+static bool settings_stop_faceid_autohome_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        faceidautohome_forget_remote_state();
+        return false;
+    }
+    return faceidautohome_stop_in_session();
+}
+
 static bool settings_stop_floatingdock_registered(BOOL springboardWillDie)
 {
     if (springboardWillDie) {
@@ -1304,6 +1318,8 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsAxonLiteEnabled, "Axon Lite", settings_request_axonlite_stop, settings_stop_axonlite_registered, axonlite_forget_remote_state, settings_axonlite_running, YES, YES },
         // BOTH NO: a one-time method swap that lives in SpringBoard on its own.
         { kSettingsAppSwitcherGridEnabled, "App Switcher Grid", NULL, settings_stop_appswitchergrid_registered, appswitchergrid_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: a one-time method swap with no timers or polling.
+        { kSettingsFaceIDAutoHomeEnabled, "Face ID Auto-Home", NULL, settings_stop_faceid_autohome_registered, faceidautohome_forget_remote_state, NULL, NO, NO },
         // BOTH NO, like Hide Labels: the iPad Dock lives in SpringBoard on its
         // own and doesn't need the RemoteCall session pinned open (which left
         // the hijacked thread in SpringBoard; killing Cyanide then crashed it
@@ -1494,6 +1510,7 @@ static const NSInteger kSBCDefaultFirstPageIcons = 20;
 static const NSInteger kSBCDefaultOtherPageIcons = 25;
 static const BOOL kSBCDefaultAutoDockApp = YES;
 static NSString * const kSBCDefaultDockAppBundleID = @"com.fouadraheb.watusi";
+static const BOOL kSBCDefaultRememberLayout = YES;
 // Conservative seed values for the NanoRegistry editor. These represent the
 // current "newer watch" baseline without changing the legacy-watch gates.
 static const NSInteger kNanoDefaultMaxPairing       = 25;
@@ -1669,6 +1686,7 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsSBCHideLabels,
             kSettingsLayoutExtrasEnabled,
             kSettingsSBToolsWithTweaks,
+            kSettingsFaceIDAutoHomeEnabled,
             kSettingsFloatingDockEnabled,
             kSettingsLockedPreviewsEnabled,
             kSettingsSwitcherAutoCloseEnabled,
@@ -4419,7 +4437,8 @@ static bool settings_apply_sbc_from_defaults_locked(NSUserDefaults *d)
                                          (int)[d integerForKey:kSettingsSBCFirstPageIcons],
                                          (int)[d integerForKey:kSettingsSBCOtherPageIcons],
                                          [d boolForKey:kSettingsSBCAutoDockApp],
-                                         [d stringForKey:kSettingsSBCDockAppBundleID].UTF8String);
+                                         [d stringForKey:kSettingsSBCDockAppBundleID].UTF8String,
+                                         [d boolForKey:kSettingsSBCRememberLayout]);
 }
 
 static NSString *settings_nicebar_key(NSString *prefix, NSInteger slot)
@@ -5888,6 +5907,8 @@ static void settings_reset_sbc_defaults(void)
     [d setInteger:kSBCDefaultOtherPageIcons forKey:kSettingsSBCOtherPageIcons];
     [d setBool:kSBCDefaultAutoDockApp forKey:kSettingsSBCAutoDockApp];
     [d setObject:kSBCDefaultDockAppBundleID forKey:kSettingsSBCDockAppBundleID];
+    [d setBool:kSBCDefaultRememberLayout forKey:kSettingsSBCRememberLayout];
+    sbcustomizer_clear_layout_snapshot();
     [d synchronize];
 
     printf("[SETTINGS] SBC reset defaults dock=%ld hs=%ldx%ld hideLabels=%d rcReady=%d\n",
@@ -9304,7 +9325,8 @@ static BOOL settings_key_is_sbc(NSString *key)
            [key isEqualToString:kSettingsSBCFirstPageIcons] ||
            [key isEqualToString:kSettingsSBCOtherPageIcons] ||
            [key isEqualToString:kSettingsSBCAutoDockApp] ||
-           [key isEqualToString:kSettingsSBCDockAppBundleID];
+           [key isEqualToString:kSettingsSBCDockAppBundleID] ||
+           [key isEqualToString:kSettingsSBCRememberLayout];
 }
 
 static BOOL settings_key_is_sbc_configuration(NSString *key)
@@ -9321,7 +9343,8 @@ static BOOL settings_key_is_sbc_configuration(NSString *key)
            [key isEqualToString:kSettingsSBCFirstPageIcons] ||
            [key isEqualToString:kSettingsSBCOtherPageIcons] ||
            [key isEqualToString:kSettingsSBCAutoDockApp] ||
-           [key isEqualToString:kSettingsSBCDockAppBundleID];
+           [key isEqualToString:kSettingsSBCDockAppBundleID] ||
+           [key isEqualToString:kSettingsSBCRememberLayout];
 }
 
 static void settings_note_package_configuration_changed(NSString *key)
@@ -10022,6 +10045,36 @@ static void settings_schedule_live_apply_for_key(NSString *key)
 
 
 
+    if ([key isEqualToString:kSettingsFaceIDAutoHomeEnabled]) {
+        if ([d boolForKey:kSettingsFaceIDAutoHomeEnabled] && g_springboard_rc_ready) {
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() ||
+                        ![d boolForKey:kSettingsFaceIDAutoHomeEnabled] ||
+                        !g_springboard_rc_ready) return;
+                    bool ok = faceidautohome_apply_in_session();
+                    settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled,
+                                                ok && [d boolForKey:kSettingsFaceIDAutoHomeEnabled]);
+                    printf("[SETTINGS] live Face ID Auto-Home apply result=%d\n", ok);
+                }
+                settings_notify_package_queue_changed_async();
+            });
+        } else if (![d boolForKey:kSettingsFaceIDAutoHomeEnabled]) {
+            settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (g_springboard_rc_ready) {
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                    @synchronized (settings_rc_lock()) {
+                        if (g_springboard_rc_ready) faceidautohome_stop_in_session();
+                    }
+                });
+            } else {
+                faceidautohome_forget_remote_state();
+            }
+        }
+        return;
+    }
+
     if (settings_key_is_appswitchergrid(key)) {
         if ([d boolForKey:kSettingsAppSwitcherGridEnabled] && g_springboard_rc_ready) {
             dispatch_async(dispatch_get_global_queue(0, 0), ^{
@@ -10546,6 +10599,7 @@ void settings_register_defaults(void)
         kSettingsSBCOtherPageIcons: @(kSBCDefaultOtherPageIcons),
         kSettingsSBCAutoDockApp: @(kSBCDefaultAutoDockApp),
         kSettingsSBCDockAppBundleID: kSBCDefaultDockAppBundleID,
+        kSettingsSBCRememberLayout: @(kSBCDefaultRememberLayout),
 
         kSettingsPowercuffEnabled: @NO,
         kSettingsCarPlayWithoutSiriEnabled: @NO,
@@ -10659,6 +10713,7 @@ void settings_register_defaults(void)
         kSettingsLiveWPVideoPath: @"",
 
         kSettingsAppSwitcherGridEnabled: @NO,
+        kSettingsFaceIDAutoHomeEnabled: @NO,
         kSettingsFloatingDockEnabled: @NO,
         kSettingsLockedPreviewsEnabled: @NO,
         kSettingsSwitcherAutoCloseEnabled: @NO,
@@ -10668,6 +10723,11 @@ void settings_register_defaults(void)
         kSettingsCylinderEffect: @"Cube",
         kSettingsSwitcherAutoCloseBundles: @"",
         kSettingsInstallRightAway: @YES,
+        // Off by default: matches the phone's own IPv4/IPv6 defaults (63) to
+        // the values forwarded hotspot clients arrive with on every apply run.
+        // In-memory; a reboot/respring restores 64. Guarded by the exact build
+        // check at the write site.
+        kSettingsHotspotTTL63Enabled: @NO,
 
         kSettingsQuickLoaderEnabled: @NO,
         kSettingsRepoTweaksEnabled: @NO,
@@ -10766,6 +10826,9 @@ void settings_register_defaults(void)
     log_set_rc_filter(![defaults boolForKey:kSettingsVerboseLoggingEnabled]);
 }
 
+static BOOL hotspot_profile_supported(void);
+static int hotspot_write_both_verified(int32_t target, int32_t *ttl_out, int32_t *hlim_out);
+
 // freshRequest: a new request (a user action or a queued follow-up), as opposed
 // to an auto-retry of the same run, which keeps its attempt count.
 static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *requestedKeys, BOOL freshRequest)
@@ -10854,6 +10917,12 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL terminusSelfTest = !terminus_backend_file_tools_only() &&
                 [d boolForKey:@"TerminusSelfTest"] &&
                                     !g_terminusSelfTestConsumed;
+            // Hotspot TTL/Hop Limit is an in-memory global, so every apply run
+            // has to re-establish it after a reboot. Deliberately not gated by
+            // pendingOnly or settings_run_only_keys: the installer queue's
+            // scoped right-away runs must still restore it. The exact-build
+            // profile guard is enforced at the write site below.
+            BOOL runHotspotTTL63 = [d boolForKey:kSettingsHotspotTTL63Enabled];
             BOOL runPowercuff = settings_enabled_tweak_should_run(d, kSettingsPowercuffEnabled, pendingOnly);
             // Removed after it was applied: put thermalmonitord back to "off".
             BOOL resetPowercuff = !runPowercuff && !ios27_unavailable_key(kSettingsPowercuffEnabled) &&
@@ -10883,6 +10952,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL niceBarLiteEnabled = [d boolForKey:kSettingsNiceBarLiteEnabled];
             BOOL axonLiteEnabled = [d boolForKey:kSettingsAxonLiteEnabled];
             BOOL appSwitcherGridEnabled = [d boolForKey:kSettingsAppSwitcherGridEnabled];
+            BOOL faceIDAutoHomeEnabled = [d boolForKey:kSettingsFaceIDAutoHomeEnabled];
             BOOL floatingDockEnabled = [d boolForKey:kSettingsFloatingDockEnabled];
             BOOL lockedPreviewsEnabled = [d boolForKey:kSettingsLockedPreviewsEnabled];
             BOOL themerEnabled = [d boolForKey:kSettingsThemerEnabled];
@@ -10897,6 +10967,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runNiceBarLite = settings_enabled_tweak_should_run(d, kSettingsNiceBarLiteEnabled, springBoardPendingOnly);
             BOOL runAxonLite = settings_enabled_tweak_should_run(d, kSettingsAxonLiteEnabled, springBoardPendingOnly);
             BOOL runAppSwitcherGrid = settings_enabled_tweak_should_run(d, kSettingsAppSwitcherGridEnabled, springBoardPendingOnly);
+            BOOL runFaceIDAutoHome = settings_enabled_tweak_should_run(d, kSettingsFaceIDAutoHomeEnabled, springBoardPendingOnly);
             BOOL runFloatingDock = settings_enabled_tweak_should_run(d, kSettingsFloatingDockEnabled, springBoardPendingOnly);
             BOOL runLockedPreviews = settings_enabled_tweak_should_run(d, kSettingsLockedPreviewsEnabled, springBoardPendingOnly);
             BOOL relockPreviews = !lockedPreviewsEnabled && lockedpreviews_relock_pending();
@@ -10946,7 +11017,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 forceSpringBoardRefresh = NO;
                 if (runCarPlaySiri) resetPowercuff = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFaceIDAutoHome || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             if (oneConnection && needsSpringBoard && runPowercuff && !settings_tweak_needs_apply(kSettingsPowercuffEnabled)) {
                 runPowercuff = NO;   // a full run; it's still in effect
@@ -10960,17 +11031,18 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                          "Close Cyanide, open it again and apply Powercuff on its own.\n");
             }
 
-            BOOL hasRunWork = runPowercuff || resetPowercuff || runCarPlaySiri || needsSpringBoard || terminusSelfTest;
+            BOOL hasRunWork = runPowercuff || resetPowercuff || runCarPlaySiri || runHotspotTTL63 || needsSpringBoard || terminusSelfTest;
             BOOL skipKernelForVPhoneSpringBoardOnly =
                 cyanide_vphone_debug_build() &&
                 needsSpringBoard &&
 
-                !runPowercuff && !resetPowercuff && !runCarPlaySiri;
+                !runPowercuff && !resetPowercuff && !runCarPlaySiri && !runHotspotTTL63;
             BOOL needsKernelPrimitiveStage = hasRunWork && !skipKernelForVPhoneSpringBoardOnly;
             NSUInteger total = needsKernelPrimitiveStage ? 1 : 0;
 
             if (runPowercuff || resetPowercuff) total++;
             if (runCarPlaySiri) total++;
+            if (runHotspotTTL63) total++;
             if (needsSpringBoard) total++;
             if (runSBC) total++;
             if (runDarkTweaks) total++;
@@ -10986,6 +11058,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAxonLite) total++;
             if (runGravityLite) total++;
             if (runAppSwitcherGrid) total++;
+            if (runFaceIDAutoHome) total++;
             if (runFloatingDock) total++;
             if (runLockedPreviews || relockPreviews) total++;
             if (runAutoClose) total++;
@@ -11010,6 +11083,8 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runNiceBarLite) [enabledTweaks addObject:@"nicebar"];
             if (runAxonLite) [enabledTweaks addObject:@"axon"];
             if (runAppSwitcherGrid) [enabledTweaks addObject:@"app-switcher-grid"];
+            if (runHotspotTTL63) [enabledTweaks addObject:@"hotspot-ttl-63"];
+            if (runFaceIDAutoHome) [enabledTweaks addObject:@"faceid-autohome"];
             if (runFloatingDock) [enabledTweaks addObject:@"ipad-dock"];
             if (runLockedPreviews) [enabledTweaks addObject:@"locked-previews"];
             if (runAutoClose) [enabledTweaks addObject:@"switcher-autoclose"];
@@ -11562,6 +11637,25 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 }
             }
 
+            if (runHotspotTTL63) {
+                settings_progress(&step, total, "Matching hotspot TTL / Hop Limit at 63");
+                if (!hotspot_profile_supported()) {
+                    log_user("[HOTSPOT] Auto-apply skipped: this patch is only validated for "
+                             "iPhone19,3 on iOS 27.0.1 (24A446).\n");
+                } else {
+                    int32_t ttl = -1;
+                    int32_t hlim = -1;
+                    if (hotspot_write_both_verified(63, &ttl, &hlim) == 0) {
+                        log_user("[OK] Hotspot TTL / Hop Limit set to 63 "
+                                 "(IPv4 TTL and IPv6 Hop Limit).\n");
+                    } else {
+                        log_user("[WARN] Hotspot TTL / Hop Limit auto-apply failed "
+                                 "(IPv4 TTL=%d, IPv6 Hop Limit=%d).\n", ttl, hlim);
+                        [runWarnings addObject:@"Hotspot TTL / Hop Limit"];
+                    }
+                }
+            }
+
             if (needsSpringBoard) {
 
                 @synchronized (settings_rc_lock()) {
@@ -11847,6 +11941,24 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                         if (!ok) [runWarnings addObject:@"App Switcher Grid"];
                     } else if (!appSwitcherGridEnabled) {
                         appswitchergrid_stop_in_session();
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
+                    if (runFaceIDAutoHome) {
+                        settings_progress(&step, total, "Enabling Face ID Auto-Home");
+                        bool ok = faceidautohome_apply_in_session();
+                        settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled,
+                                                    ok && [d boolForKey:kSettingsFaceIDAutoHomeEnabled]);
+                        printf("[SETTINGS] Face ID Auto-Home result=%d\n", ok);
+                        log_user("%s Face ID Auto-Home %s.\n",
+                                 ok ? "[OK]" : "[WARN]",
+                                 ok ? "enabled" : "did not apply cleanly");
+                        if (!ok) [runWarnings addObject:@"Face ID Auto-Home"];
+                    } else if (!faceIDAutoHomeEnabled) {
+                        faceidautohome_stop_in_session();
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -16007,6 +16119,103 @@ BOOL settings_root_remove_xattr(NSString *path, const char *name, NSString **err
 
 @end
 
+// Personal Hotspot TTL. XNU's ip_defttl is the default TTL for locally
+// generated IPv4 packets, while ip6_defhlim is the default hop limit for
+// locally generated IPv6 packets. Both are writable with kernel R/W, which
+// lets the phone's own traffic match the TTL/hop limit that tethered clients
+// leave the phone with (63 after the forwarding decrement).
+//
+// Scope: these globals affect defaults for locally generated packets only.
+// They do not rewrite TTL/hop limit in forwarded tether packets or in
+// ICMP/error packets created in transit. Both families are written and
+// read back together so IPv4 and IPv6 cannot silently drift apart.
+//
+// Addresses for iPhone19,3 / iOS 27.0.1 (24A446), resolved from the on-device
+// kernelcache's sysctl_oid table:
+//   ip_defttl   = 0xfffffe000b705e38 unslid
+//   ip6_defhlim = 0xfffffe000b7005e8 unslid ("hlim" sysctl, OID 3)
+static const uint64_t kHotspotTTLUnslidKernelBase = 0xfffffe000700c000ULL;
+static const uint64_t kHotspotTTLUnslidAddress    = 0xfffffe000b705e38ULL;
+static const uint64_t kHotspotHopLimitUnslidAddress = 0xfffffe000b7005e8ULL;
+
+static uint64_t hotspot_kernel_address(uint64_t unslid_address)
+{
+    uint64_t base = terminus_backend_kernel_base();
+    if (!base || base < kHotspotTTLUnslidKernelBase) return 0;
+    return base + (unslid_address - kHotspotTTLUnslidKernelBase);
+}
+
+static uint64_t hotspot_ttl_address(void)
+{
+    return hotspot_kernel_address(kHotspotTTLUnslidAddress);
+}
+
+static uint64_t hotspot_hoplimit_address(void)
+{
+    return hotspot_kernel_address(kHotspotHopLimitUnslidAddress);
+}
+
+static int hotspot_ttl_read(int32_t *value)
+{
+    if (!value) return -1;
+    uint64_t address = hotspot_ttl_address();
+    if (!address) return -1;
+    int32_t ttl = 0;
+    if (terminus_backend_read(address, &ttl, sizeof(ttl)) != 0) return -1;
+    *value = ttl;
+    return 0;
+}
+
+static int hotspot_ttl_write(int32_t value)
+{
+    uint64_t address = hotspot_ttl_address();
+    if (!address) return -1;
+    return terminus_backend_write(address, &value, sizeof(value));
+}
+
+static int hotspot_hoplimit_read(int32_t *value)
+{
+    if (!value) return -1;
+    uint64_t address = hotspot_hoplimit_address();
+    if (!address) return -1;
+    int32_t hlim = 0;
+    if (terminus_backend_read(address, &hlim, sizeof(hlim)) != 0) return -1;
+    *value = hlim;
+    return 0;
+}
+
+static int hotspot_hoplimit_write(int32_t value)
+{
+    uint64_t address = hotspot_hoplimit_address();
+    if (!address) return -1;
+    return terminus_backend_write(address, &value, sizeof(value));
+}
+
+// The addresses above are only validated for this exact profile. The auto
+// apply must never write anywhere else, even if the setting is somehow on.
+static BOOL hotspot_profile_supported(void)
+{
+    const char *profile = terminus_backend_profile_name();
+    return profile && strcmp(profile, "iphone19,3-24A446") == 0;
+}
+
+// Set both defaults to the same value and verify the read-back. Returns 0 only
+// when both write and both read-back match, so callers can warn on a partial
+// or stale patch.
+static int hotspot_write_both_verified(int32_t target, int32_t *ttl_out, int32_t *hlim_out)
+{
+    int ttl_rc = hotspot_ttl_write(target);
+    int hlim_rc = hotspot_hoplimit_write(target);
+    int32_t ttl = -1;
+    int32_t hlim = -1;
+    int ttl_read_rc = hotspot_ttl_read(&ttl);
+    int hlim_read_rc = hotspot_hoplimit_read(&hlim);
+    if (ttl_out) *ttl_out = ttl;
+    if (hlim_out) *hlim_out = hlim;
+    if (ttl_rc != 0 || hlim_rc != 0 || ttl_read_rc != 0 || hlim_read_rc != 0) return -1;
+    return (ttl == target && hlim == target) ? 0 : -1;
+}
+
 @implementation SettingsViewController
 
 // Init-watchdog wedge (RemoteCall.m): an injection deadlocked uninterruptibly
@@ -17197,6 +17406,8 @@ static NSUInteger settings_tab_index_for_title(UITabBarController *tab, NSString
            @"subtitle": @"The Get Started card on the Home tab." },
         @{ @"key": kSettingsInstallRightAway,   @"title": @"Apply Installer changes right away",
            @"subtitle": @"With saved kernel access, activating or deactivating a tweak in the Installer applies just that tweak at once instead of adding it to the queue. Without kernel access, and for OTA, Hide Home Bar and repo tweaks, the queue works as before." },
+        @{ @"key": kSettingsHotspotTTL63Enabled, @"title": @"Auto-apply Hotspot TTL 63",
+           @"subtitle": @"Off by default. When on, every apply run sets the phone's default IPv4 TTL and IPv6 Hop Limit to 63 once kernel access is armed. This only affects tether detection that relies on an unexpected TTL or hop limit: it does not rewrite forwarded tether packets or in-transit ICMP/error packets, and it does not defeat DPI, QoS, or plan-level prioritization. Only validated for iPhone 19,3 on iOS 27.0.1 (24A446); other builds skip it. These are in-memory kernel values, so a reboot or respring restores both to 64. The Hotspot TTL / Hop Limit tool can still set or restore them manually." },
         @{ @"key": kSettingsKeepAlive,          @"title": @"Keep app alive in background",
            @"subtitle": @"Required for app-driven live tweaks to persist while minimized, including StatBar receiving fresh live data." },
     ];
@@ -17251,6 +17462,8 @@ static NSUInteger settings_tab_index_for_title(UITabBarController *tab, NSString
         @{ @"kind": @"toggle",  @"key": kSettingsSBCArrangePages, @"title": @"Arrange icons by page" },
         @{ @"kind": @"stepper", @"key": kSettingsSBCFirstPageIcons, @"title": @"First page icons", @"min": @12, @"max": @49, @"default": @(kSBCDefaultFirstPageIcons) },
         @{ @"kind": @"stepper", @"key": kSettingsSBCOtherPageIcons, @"title": @"Other page icons", @"min": @12, @"max": @49, @"default": @(kSBCDefaultOtherPageIcons) },
+        @{ @"kind": @"toggle",  @"key": kSettingsSBCRememberLayout, @"title": @"Remember icon layout",
+           @"subtitle": @"Saves every Home Screen page and the Dock order, including the 5th Dock icon, after applying and puts them back on the next apply \u2014 even after a reboot." },
         @{ @"kind": @"button",  @"title": @"Reset to Defaults", @"action": @"sbc-reset" },
     ]];
     return rows;
@@ -17934,6 +18147,27 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)faceIDAutoHomeRows
+{
+    BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsFaceIDAutoHomeEnabled];
+    BOOL applied = settings_tweak_is_applied(kSettingsFaceIDAutoHomeEnabled);
+    NSString *status = applied ? @"Armed" : (enabled ? @"Queued" : @"Off");
+    return @[
+        @{ @"kind": @"info",
+           @"title": [NSString stringWithFormat:@"Status: %@", status],
+           @"subtitle": @"A matching Face ID now completes the unlock and opens the Home Screen. This is one native SpringBoard method patch with no timers or polling." },
+        @{ @"kind": @"toggle",
+           @"key": kSettingsFaceIDAutoHomeEnabled,
+           @"title": @"Auto-open after Face ID",
+           @"subtitle": @"Off by default. The patch lives in SpringBoard until it exits or the device resprings." },
+        @{ @"kind": @"button",
+           @"title": @"Restore Stock Face ID Unlock",
+           @"subtitle": @"Turns this feature off and restores the original SpringBoard method when a live session is available.",
+           @"action": @"faceidautohome-restore",
+           @"destructive": @YES },
+    ];
+}
+
 - (NSArray<NSDictionary *> *)floatingDockRows
 {
     BOOL applied = settings_tweak_is_applied(kSettingsFloatingDockEnabled);
@@ -18094,6 +18328,7 @@ static const NSInteger kPasscodePreviewRow = 1;
                                         (long)[d integerForKey:kSettingsSBCFirstPageIcons],
                                         (long)[d integerForKey:kSettingsSBCOtherPageIcons]]}];
         }
+        [out addObject:@{@"title": @"Remember layout", @"value": [d boolForKey:kSettingsSBCRememberLayout] ? @"On" : @"Off"}];
     } else if (section == SectionLayoutExtras) {
         [out addObject:@{@"title": @"Home extra L/R",   @"value": [NSString stringWithFormat:@"%ld/%ld",
                                                                     (long)[d integerForKey:kSettingsLayoutHomeExtraLeft],
@@ -18199,6 +18434,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionNiceBarLite: return self.nicebarLiteRows;
         case SectionAxonLite:  return self.axonLiteRows;
         case SectionAppSwitcherGrid: return self.appSwitcherGridRows;
+        case SectionFaceIDAutoHome: return self.faceIDAutoHomeRows;
         case SectionFloatingDock: return self.floatingDockRows;
         case SectionFastLockXLite: return settings_fastlockx_lite_install_allowed() ? self.fastLockXLiteRows : @[];
         case SectionGravityLite: return self.gravityLiteRows;
@@ -18243,6 +18479,7 @@ static const NSInteger kPasscodePreviewRow = 1;
 #endif
         @{ @"title": @"Gravity Lite",       @"icon": @"arrow.down.circle.fill",              @"color": [UIColor systemGreenColor],  @"section": @(SectionGravityLite) },
         @{ @"title": @"App Switcher Grid",  @"icon": @"square.grid.2x2.fill",                @"color": [UIColor systemOrangeColor], @"section": @(SectionAppSwitcherGrid) },
+        @{ @"title": @"Face ID Auto-Home",  @"icon": @"lock.open.fill",                      @"color": [UIColor systemGreenColor],  @"section": @(SectionFaceIDAutoHome) },
         @{ @"title": @"iPad Dock",          @"icon": @"dock.rectangle",                      @"color": [UIColor systemBlueColor],   @"section": @(SectionFloatingDock) },
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
         @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
@@ -18346,6 +18583,7 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
     return @[
         @{ @"title": @"Supervision",       @"icon": @"building.2.fill",      @"color": [UIColor systemIndigoColor], @"section": @(SectionSupervision) },
         @{ @"title": @"CarPlay without Siri", @"icon": @"car.fill",           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarPlay) },
+        @{ @"title": @"Hotspot TTL / Hop Limit",       @"icon": @"wifi",                  @"color": [UIColor systemBlueColor],   @"section": @(-1), @"custom": @"hotspottll" },
         // Process Viewer: shipped in 1.7.0 after the rounds 23–42 stability work
         // (launchd-hijack ABBA avoidance, tro-dance helper liveness, safe-detach
         // drains) — no longer WIP.
@@ -22198,6 +22436,114 @@ void cyanide_present_contact(UIViewController *host)
     runLift();
 }
 
+- (void)presentHotspotTTLControls
+{
+    if (!settings_device_supported()) return;
+    __weak typeof(self) weakSelf = self;
+    settings_ensure_explicit_krw_async(self, @"Hotspot TTL / Hop Limit", ^(BOOL ready) {
+        typeof(self) me = weakSelf;
+        if (me && ready) [me showHotspotTTLPrompt];
+    });
+}
+
+- (void)showHotspotTTLPrompt
+{
+    const char *profile = terminus_backend_profile_name();
+    if (!profile || strcmp(profile, "iphone19,3-24A446") != 0) {
+        NSString *detail = [NSString stringWithFormat:@"This experimental patch is only validated for iPhone19,3 on iOS 27.0.1 (24A446).\n\nCurrent profile: %s", profile ?: "(none)"];
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Hotspot TTL / Hop Limit"
+                                                                    message:detail
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        settings_present_controller(ac, self);
+        return;
+    }
+
+    int32_t current = 0;
+    int32_t current_hoplimit = 0;
+    if (hotspot_ttl_read(&current) != 0 || current < 1 || current > 255 ||
+        hotspot_hoplimit_read(&current_hoplimit) != 0 || current_hoplimit < 1 || current_hoplimit > 255) {
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Hotspot TTL / Hop Limit"
+                                                                    message:@"Could not read the default IPv4 TTL or IPv6 Hop Limit. Run the Terminus exploit from Home, then try again."
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        settings_present_controller(ac, self);
+        return;
+    }
+
+    BOOL autoOn = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsHotspotTTL63Enabled];
+    __weak typeof(self) weakSelf = self;
+    NSString *scope = @"Setting both to 63 makes the phone's own traffic match traffic forwarded from a tethered device.\n\nThis only affects tether detection that relies on an unexpected TTL or hop limit. It does not rewrite forwarded tether packets or in-transit ICMP/error packets, and it does not defeat DPI, QoS, or plan-level prioritization. It does not remove carrier throttling.";
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Hotspot TTL / Hop Limit"
+                                                                message:[NSString stringWithFormat:@"The phone's default IPv4 TTL is currently %d and its IPv6 Hop Limit is %d.\n\n%@%@", current, current_hoplimit, scope,
+                                                                         autoOn ? @"\n\nAuto-apply is on: the next apply run sets both back to 63." : @"\n\nAuto-apply is off. Turn it on in Launch Options to set both to 63 after each apply."]
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Set both to 63" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf applyHotspotTTL:63];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Restore both to 64" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf applyHotspotTTL:64];
+    }]];
+    NSString *profileName = [NSString stringWithUTF8String:profile] ?: @"(unknown)";
+    [ac addAction:[UIAlertAction actionWithTitle:@"Phone diagnostics" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            typeof(self) me = weakSelf;
+            if (!me) return;
+            HotspotDiagnosticsViewController *vc =
+                [[HotspotDiagnosticsViewController alloc] initWithIPv4TTL:current
+                                                              ipv6HopLimit:current_hoplimit
+                                                               autoApplyOn:autoOn
+                                                               profileName:profileName];
+            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+            settings_present_controller(nav, me);
+        });
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    settings_present_controller(ac, self);
+}
+
+- (void)applyHotspotTTL:(int32_t)target
+{
+    int32_t current_ttl = -1;
+    int32_t current_hlim = -1;
+    (void)hotspot_write_both_verified(target, &current_ttl, &current_hlim);
+    int ttl_read_rc = hotspot_ttl_read(&current_ttl);
+    int hlim_read_rc = hotspot_hoplimit_read(&current_hlim);
+    BOOL ttl_ok = (ttl_read_rc == 0 && current_ttl == target);
+    BOOL hlim_ok = (hlim_read_rc == 0 && current_hlim == target);
+
+    NSString *message = nil;
+    if (ttl_ok && hlim_ok) {
+        message = [NSString stringWithFormat:@"The default IPv4 TTL and IPv6 Hop Limit are now %d. A respring or reboot restores both to 64.", target];
+        if (target == 64 &&
+            [NSUserDefaults.standardUserDefaults boolForKey:kSettingsHotspotTTL63Enabled]) {
+            message = [message stringByAppendingString:@" Auto-apply is on, so the next apply run will set both back to 63."];
+        }
+        log_user("[OK] Hotspot TTL / Hop Limit manually set to %d (IPv4 TTL and IPv6 Hop Limit).\n", target);
+    } else if (ttl_ok) {
+        message = [NSString stringWithFormat:@"IPv4 TTL is now %d, but IPv6 Hop Limit could not be set to %d (read back %d). Run the Terminus exploit from Home, then try again.", current_ttl, target, current_hlim];
+        log_user("[WARN] Hotspot TTL manual set to %d incomplete (IPv4 TTL=%d, IPv6 Hop Limit=%d).\n", target, current_ttl, current_hlim);
+    } else if (hlim_ok) {
+        message = [NSString stringWithFormat:@"IPv6 Hop Limit is now %d, but IPv4 TTL could not be set to %d (read back %d). Run the Terminus exploit from Home, then try again.", current_hlim, target, current_ttl];
+        log_user("[WARN] Hotspot TTL manual set to %d incomplete (IPv4 TTL=%d, IPv6 Hop Limit=%d).\n", target, current_ttl, current_hlim);
+    } else {
+        message = [NSString stringWithFormat:@"Could not set both defaults to %d (read back IPv4 TTL %d and IPv6 Hop Limit %d). Run the Terminus exploit from Home, then try again.", target, current_ttl, current_hlim];
+        log_user("[WARN] Hotspot TTL manual set to %d failed (IPv4 TTL=%d, IPv6 Hop Limit=%d).\n", target, current_ttl, current_hlim);
+    }
+
+    UIAlertController *result = [UIAlertController alertControllerWithTitle:@"Hotspot TTL / Hop Limit"
+                                                                    message:message
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [result addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        typeof(self) me = weakSelf;
+        if (me) settings_present_controller(result, me);
+    });
+}
+
 // Supervision page: Activate / Deactivate write the flag right away; Read
 // shows the current state. Kernel access only (no SpringBoard), live or
 // parked; a full exploit run only after the user agreed to it.
@@ -22863,6 +23209,10 @@ void cyanide_present_contact(UIViewController *host)
             case RootSectionSystemBundles: {
                 NSArray<NSDictionary *> *bundles = [self bundleRowsForRootSection:(RootSection)indexPath.section];
                 NSDictionary *bundle = bundles[indexPath.row];
+                if ([bundle[@"custom"] isEqualToString:@"hotspottll"]) {
+                    [self presentHotspotTTLControls];
+                    return;
+                }
                 if ([bundle[@"custom"] isEqualToString:@"procmgr"]) {
                     [self.navigationController pushViewController:settings_make_process_viewer()
                                                          animated:YES];
@@ -23451,6 +23801,38 @@ void cyanide_present_contact(UIViewController *host)
                 settings_post_actions_complete_async(flxOK, flxMessage);
             }
         });
+        return;
+    }
+
+    if (indexPath.section == SectionFaceIDAutoHome) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        if (![row[@"kind"] isEqualToString:@"button"]) return;
+        NSString *action = row[@"action"];
+        if ([action isEqualToString:@"faceidautohome-restore"]) {
+            NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+            [d setBool:NO forKey:kSettingsFaceIDAutoHomeEnabled];
+            [d synchronize];
+            settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (!g_springboard_rc_ready) {
+                faceidautohome_forget_remote_state();
+                log_user("[AUTOHOME] Face ID Auto-Home disabled. No active SpringBoard session was available; respring restores stock unlock.\n");
+                [self reloadSectionOrAll:SectionFaceIDAutoHome];
+                return;
+            }
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
+                    bool ok = faceidautohome_stop_in_session();
+                    log_user("%s Face ID Auto-Home restore %s.\n",
+                             ok ? "[OK]" : "[WARN]",
+                             ok ? "completed" : "did not find an active patch; respring restores stock unlock");
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self reloadSectionOrAll:SectionFaceIDAutoHome];
+                });
+            });
+        }
         return;
     }
 
