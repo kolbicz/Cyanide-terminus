@@ -20,6 +20,7 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionStatBar,
     SectionNSBar,
     SectionNiceBarLite,
+    SectionDuoBar,
     SectionAxonLite,
     SectionPowercuff,
     SectionDarkSwordTweaks,
@@ -142,6 +143,14 @@ extern NSString * const kSettingsNSBarPosition;
 
 extern NSString * const kSettingsNiceBarLiteEnabled;
 
+extern NSString * const kSettingsDuoBarEnabled;
+extern NSString * const kSettingsDuoBarShowPercent;
+extern NSString * const kSettingsDuoBarColorMode;
+extern NSString * const kSettingsDuoBarCustomColor;
+extern NSString * const kSettingsDuoBarScalePct;
+extern NSString * const kSettingsDuoBarCustomPosition;
+extern NSString * const kSettingsDuoBarOffsetX;
+extern NSString * const kSettingsDuoBarOffsetY;
 
 extern NSString * const kSettingsAxonLiteEnabled;
 

@@ -6,6 +6,10 @@
 //
 
 #import <UIKit/UIKit.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #import "AppDelegate.h"
 #import "SceneDelegate.h"
 #import "Localization/CyanideLanguage.h"
@@ -245,6 +249,26 @@ int main(int argc, char * argv[]) {
     // ANE/KRW and serves the narrow backend interface to the app process.
     if (terminus_backend_helper_process_requested(argc, argv)) {
         if (!CyanideOSAllowed()) return 1;
+        const char *traceHome = getenv("CFFIXED_USER_HOME");
+        if (!traceHome || !traceHome[0]) traceHome = getenv("HOME");
+        if (traceHome && traceHome[0]) {
+            char tracePath[1024];
+            int plen = snprintf(tracePath, sizeof(tracePath),
+                                "%s/Library/Caches/terminus-helper.log",
+                                traceHome);
+            if (plen > 0 && (size_t)plen < sizeof(tracePath)) {
+                int tfd = open(tracePath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+                if (tfd >= 0) {
+                    char msg[160];
+                    int mlen = snprintf(msg, sizeof(msg),
+                                        "[TERMINUS HELPER] main entry pid=%d uid=%u euid=%u gid=%u\n",
+                                        (int)getpid(), (unsigned)getuid(),
+                                        (unsigned)geteuid(), (unsigned)getgid());
+                    if (mlen > 0) (void)write(tfd, msg, (size_t)mlen);
+                    close(tfd);
+                }
+            }
+        }
         int helperStatus = 0;
         @autoreleasepool {
             helperStatus = terminus_backend_helper_process_main(argc, argv);

@@ -138,6 +138,24 @@ static BOOL KRWIsTransientResourceError(NSError *error) {
     return NO;
 }
 
+static BOOL KRWIsXPCConnectionError(NSError *error) {
+    NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+    NSError *cursor = error;
+    while (cursor &&
+           ![seen containsObject:[NSValue valueWithNonretainedObject:cursor]]) {
+        [seen addObject:[NSValue valueWithNonretainedObject:cursor]];
+        if ([cursor.domain isEqualToString:NSCocoaErrorDomain] &&
+            (cursor.code == NSXPCConnectionInterrupted ||
+             cursor.code == NSXPCConnectionInvalid ||
+             cursor.code == NSXPCConnectionReplyInvalid)) {
+            return YES;
+        }
+        id next = cursor.userInfo[NSUnderlyingErrorKey];
+        cursor = [next isKindOfClass:NSError.class] ? next : nil;
+    }
+    return NO;
+}
+
 static BOOL KRWIsReadPostStoreReject(NSError *error) {
     // Accept this reject only after the caller verifies and restores the relay.
     return [error.domain isEqualToString:@"com.apple.appleneuralengine"] &&
@@ -447,6 +465,22 @@ static BOOL KRWDirectLoadClonedModel(
     }
 }
 
+- (void)refreshClientLocked {
+    Class clientClass = NSClassFromString(@"_ANEClient");
+    SEL sharedSelector = NSSelectorFromString(@"sharedConnection");
+    if (!clientClass || ![(id)clientClass respondsToSelector:sharedSelector]) {
+        return;
+    }
+    id fresh = ((id (*)(id, SEL))objc_msgSend)((id)clientClass, sharedSelector);
+    if (fresh && fresh != _client &&
+        [fresh respondsToSelector:_loadSelector] &&
+        [fresh respondsToSelector:_unloadSelector]) {
+        if (_client) KRWRemoveHeldObject(_heldObjects, _client);
+        _client = fresh;
+        [_heldObjects addObject:_client];
+    }
+}
+
 - (void)performUnloadTicket:(KRWModelUnloadTicket *)ticket {
     @synchronized (ticket) {
         if (ticket.claimed) return;
@@ -459,35 +493,42 @@ static BOOL KRWDirectLoadClonedModel(
         uint64_t handleAfter = UINT64_MAX;
         NSString *failure = nil;
         @try {
-            @synchronized (self) {
-                ((BOOL (*)(id, SEL, id, id, unsigned int,
-                           NSError **))objc_msgSend)(
-                    _client, _unloadSelector, ticket.model, ticket.options,
-                    _qos, &unloadError);
-                handleAfter = ((uint64_t (*)(id, SEL))objc_msgSend)(
-                    ticket.model, _handleSelector);
-                if (_traceCarrierLifetime) {
-                    fprintf(stderr,
-                        "KRW TRACE unload seq=%lu op=%s handle_after=%llu error=%ld\n",
-                        (unsigned long)ticket.sequence,
-                        KRWModelOperationName(ticket.operation).UTF8String ?: "?",
-                        (unsigned long long)handleAfter,
-                        (long)unloadError.code);
+            for (NSUInteger attempt = 1; attempt <= 3; ++attempt) {
+                unloadError = nil;
+                @synchronized (self) {
+                    if (attempt > 1) [self refreshClientLocked];
+                    ((BOOL (*)(id, SEL, id, id, unsigned int,
+                               NSError **))objc_msgSend)(
+                        _client, _unloadSelector, ticket.model, ticket.options,
+                        _qos, &unloadError);
+                    handleAfter = ((uint64_t (*)(id, SEL))objc_msgSend)(
+                        ticket.model, _handleSelector);
+                    if (_traceCarrierLifetime) {
+                        fprintf(stderr,
+                            "KRW TRACE unload seq=%lu op=%s handle_after=%llu error=%ld\n",
+                            (unsigned long)ticket.sequence,
+                            KRWModelOperationName(ticket.operation).UTF8String ?: "?",
+                            (unsigned long long)handleAfter,
+                            (long)unloadError.code);
+                    }
+                    if (handleAfter == 0) {
+                        KRWRemoveHeldObject(_heldObjects, ticket.url);
+                        KRWRemoveHeldObject(_heldObjects, ticket.model);
+                        KRWRemoveHeldObject(_heldObjects, ticket.options);
+                        KRWRemoveHeldObject(_heldObjects, ticket.data);
+                        [[NSFileManager defaultManager] removeItemAtURL:ticket.url
+                                                                  error:nil];
+                        break;
+                    }
                 }
-                if (handleAfter == 0) {
-                    KRWRemoveHeldObject(_heldObjects, ticket.url);
-                    KRWRemoveHeldObject(_heldObjects, ticket.model);
-                    KRWRemoveHeldObject(_heldObjects, ticket.options);
-                    KRWRemoveHeldObject(_heldObjects, ticket.data);
-                    [[NSFileManager defaultManager] removeItemAtURL:ticket.url
-                                                              error:nil];
-                } else {
-                    failure = [NSString stringWithFormat:
-                        @"unload seq=%lu operation=%@ left handle %llu (%@)",
-                        (unsigned long)ticket.sequence,
-                        KRWModelOperationName(ticket.operation), handleAfter,
-                        KRWErrorChain(unloadError)];
-                }
+                if (attempt < 3) usleep(50000);
+            }
+            if (handleAfter != 0) {
+                failure = [NSString stringWithFormat:
+                    @"unload seq=%lu operation=%@ left handle %llu (%@)",
+                    (unsigned long)ticket.sequence,
+                    KRWModelOperationName(ticket.operation), handleAfter,
+                    KRWErrorChain(unloadError)];
             }
         } @catch (NSException *exception) {
             failure = [NSString stringWithFormat:
@@ -592,9 +633,16 @@ static BOOL KRWDirectLoadClonedModel(
     }
     NSUInteger failures = _unloadFailureCount;
     NSString *lastFailure = [_lastUnloadFailure copy];
+    if (failures != 0 && _pendingUnloads == 0) {
+        _unloadFailureCount = 0;
+        _lastUnloadFailure = nil;
+    }
     [condition unlock];
 
     if (failures != 0) {
+        @synchronized (self) {
+            [self refreshClientLocked];
+        }
         NSString *message = [NSString stringWithFormat:
             @"ANE unload drain found %lu failed unloads%@%@",
             (unsigned long)failures,
@@ -636,7 +684,22 @@ static BOOL KRWDirectLoadClonedModel(
     }
     NSUInteger failures = _unloadFailureCount;
     NSString *lastFailure = [_lastUnloadFailure copy];
+    BOOL recoveredStaleFailures = (failures != 0 && _pendingUnloads == 0);
+    if (recoveredStaleFailures) {
+        fprintf(stderr,
+                "[KRWTransport] clearing %lu stale unload failure(s) before load: %s\n",
+                (unsigned long)failures,
+                lastFailure.UTF8String ?: "unknown");
+        _unloadFailureCount = 0;
+        _lastUnloadFailure = nil;
+        failures = 0;
+    }
     [condition unlock];
+    if (recoveredStaleFailures) {
+        @synchronized (self) {
+            [self refreshClientLocked];
+        }
+    }
     if (failures != 0) {
         if (error) *error = KRWTransportError(12,
             [NSString stringWithFormat:
@@ -920,8 +983,14 @@ static BOOL KRWDirectLoadClonedModel(
                 URLByAppendingPathComponent:filename];
             NSError *writeError = nil;
             if (![data writeToURL:url options:0 error:&writeError]) {
-                if (error) *error = writeError;
-                return nil;
+                [[NSFileManager defaultManager]
+                    createDirectoryAtURL:_modelDirectory
+              withIntermediateDirectories:YES attributes:nil error:nil];
+                writeError = nil;
+                if (![data writeToURL:url options:0 error:&writeError]) {
+                    if (error) *error = writeError;
+                    return nil;
+                }
             }
 
             NSString *key = [NSString stringWithFormat:@"krw-%@", uuid];
@@ -973,9 +1042,12 @@ static BOOL KRWDirectLoadClonedModel(
                     KRWIsReadPostStoreReject(loadError)) {
                     break;
                 }
-                if (loaded || caught ||
-                    !KRWIsTransientResourceError(loadError) ||
-                    attempt == KRWLoadRetryLimit) {
+                if (loaded || caught || attempt == KRWLoadRetryLimit) {
+                    break;
+                }
+                if (KRWIsXPCConnectionError(loadError)) {
+                    [self refreshClientLocked];
+                } else if (!KRWIsTransientResourceError(loadError)) {
                     break;
                 }
                 usleep(KRWLoadRetryDelayUS);

@@ -41,6 +41,7 @@
 #import "tweaks/statbar.h"
 #import "tweaks/experimental_tweaks.h"
 #import "tweaks/nsbar.h"
+#import "tweaks/duobar.h"
 #import "tweaks/nicebarlite.h"
 #import "tweaks/axonlite.h"
 #import "tweaks/darksword_tweaks.h"
@@ -603,6 +604,15 @@ NSString * const kSettingsNSBarEnabled = @"NSBarEnabled";
 NSString * const kSettingsNSBarPosition = @"NSBarPosition";
 
 NSString * const kSettingsNiceBarLiteEnabled = @"NiceBarLiteEnabled";
+
+NSString * const kSettingsDuoBarEnabled        = @"DuoBarEnabled";
+NSString * const kSettingsDuoBarShowPercent    = @"DuoBarShowPercent";
+NSString * const kSettingsDuoBarColorMode      = @"DuoBarColorMode";
+NSString * const kSettingsDuoBarCustomColor    = @"DuoBarCustomColor";
+NSString * const kSettingsDuoBarScalePct       = @"DuoBarScalePct";
+NSString * const kSettingsDuoBarCustomPosition = @"DuoBarCustomPosition";
+NSString * const kSettingsDuoBarOffsetX        = @"DuoBarOffsetX";
+NSString * const kSettingsDuoBarOffsetY        = @"DuoBarOffsetY";
 static NSString * const kSettingsNiceBarLiteCelsius = @"NiceBarLiteCelsius";
 static NSString * const kSettingsNiceBarLiteSlotKindPrefix = @"NiceBarLiteSlotKind";
 static NSString * const kSettingsNiceBarLiteSlotSystemPrefix = @"NiceBarLiteSlotSystem";
@@ -1012,6 +1022,42 @@ static bool settings_stop_appswitchergrid_registered(BOOL springboardWillDie)
     return appswitchergrid_stop_in_session();
 }
 
+static bool settings_stop_duobar_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        duobar_forget_remote_state();
+        return false;
+    }
+    return duobar_stop_in_session();
+}
+
+static DuoBarConfig settings_duobar_config_from_defaults(NSUserDefaults *d)
+{
+    DuoBarConfig cfg = duobar_default_config();
+    if (!d) return cfg;
+    cfg.showPercent = [d boolForKey:kSettingsDuoBarShowPercent];
+    cfg.colorMode = (int)[d integerForKey:kSettingsDuoBarColorMode];
+    NSString *hex = [d stringForKey:kSettingsDuoBarCustomColor];
+    if (hex.length) strlcpy(cfg.customHex, hex.UTF8String, sizeof(cfg.customHex));
+    NSInteger scalePct = [d integerForKey:kSettingsDuoBarScalePct];
+    if (scalePct < 50 || scalePct > 180) scalePct = 100;
+    cfg.scalePct = (int)scalePct;
+    cfg.customPosition = [d boolForKey:kSettingsDuoBarCustomPosition];
+    cfg.offsetX = (int)[d integerForKey:kSettingsDuoBarOffsetX];
+    cfg.offsetY = (int)[d integerForKey:kSettingsDuoBarOffsetY];
+    return cfg;
+}
+
+static NSString *settings_duobar_color_mode_name(NSInteger mode)
+{
+    switch ((DuoBarColorMode)mode) {
+        case DuoBarColorWhite:  return @"White";
+        case DuoBarColorBlack:  return @"Black";
+        case DuoBarColorCustom: return @"Custom";
+        default:                return @"Adaptive";
+    }
+}
+
 static bool settings_stop_floatingdock_registered(BOOL springboardWillDie)
 {
     if (springboardWillDie) {
@@ -1170,6 +1216,8 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsAxonLiteEnabled, "Axon Lite", settings_request_axonlite_stop, settings_stop_axonlite_registered, axonlite_forget_remote_state, settings_axonlite_running, YES, YES },
         // BOTH NO: a one-time method swap that lives in SpringBoard on its own.
         { kSettingsAppSwitcherGridEnabled, "App Switcher Grid", NULL, settings_stop_appswitchergrid_registered, appswitchergrid_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: one-shot native in-SpringBoard DuoBar overlay + stock right-cluster glyph hide.
+        { kSettingsDuoBarEnabled, "DuoBar", NULL, settings_stop_duobar_registered, duobar_forget_remote_state, NULL, NO, NO },
         // BOTH NO, like Hide Labels: the iPad Dock lives in SpringBoard on its
         // own and doesn't need the RemoteCall session pinned open (which left
         // the hijacked thread in SpringBoard; killing Cyanide then crashed it
@@ -2214,7 +2262,7 @@ static void settings_sync_fastlockx_lite_for_screen_state_async(const char *reas
             (void)settings_refresh_screen_lock_state(why);
             BOOL awake = settings_screen_awake_cached();
             BOOL locked = settings_screen_locked_cached();
-            BOOL active = !awake && locked;
+            BOOL active = awake && locked;
             int desiredState = active ? 1 : 0;
             if (!g_springboard_rc_ready || g_settings_actions_running) {
                 printf("[SETTINGS] FastLockX screen sync skipped: ready=%d actions=%d reason=%s active=%d awake=%d locked=%d\n",
@@ -3383,6 +3431,16 @@ static BOOL settings_ensure_kexploit(void)
 
     if (g_kexploit_done) {
         if (kernel_session_ready()) {
+            if (terminus_backend_launchd_remote_call_supported() &&
+                !terminus_backend_is_helper_process() &&
+                !terminus_backend_is_helper_client() &&
+                !g_app_in_background &&
+                !excport_gate_blocked()) {
+                if (terminus_backend_transition_to_helper()) {
+                    log_user("[TERMINUS] Persistent launchd helper active — all plugins routed through helper.\n");
+                    settings_notify_remote_call_state_changed();
+                }
+            }
             log_user("[KRW] Reusing the live app KRW session; no exploit rerun needed.\n");
             return YES;
         }
@@ -3404,6 +3462,21 @@ static BOOL settings_ensure_kexploit(void)
     settings_notify_remote_call_state_changed();
     // Restore a launchd plist folder left widened by an interrupted OTA write.
     darksword_ota_retry_pending_dir_restore();
+
+    // Default to the launchd-spawned TerminusHelper across plugins/tools
+    // on supported targets while Cyanide is still in the foreground.
+    if (terminus_backend_launchd_remote_call_supported() &&
+        !terminus_backend_is_helper_process() &&
+        !terminus_backend_is_helper_client() &&
+        !g_app_in_background &&
+        !excport_gate_blocked()) {
+        if (terminus_backend_transition_to_helper()) {
+            log_user("[TERMINUS] Persistent launchd helper active — all plugins routed through helper.\n");
+            settings_notify_remote_call_state_changed();
+        } else {
+            log_user("[TERMINUS] Persistent launchd helper handoff skipped; continuing on direct KRW session.\n");
+        }
+    }
     return YES;
 }
 
@@ -4189,6 +4262,7 @@ static void settings_install_terminus_helper_for_background(void)
     if (terminus_backend_is_helper_process() ||
         terminus_backend_is_helper_client()) return;
     if (terminus_backend_helper_waiting_for_self()) return;
+    if (g_app_in_background || excport_gate_blocked()) return;
     if (!g_kexploit_done || !kernel_session_ready()) return;
     (void)terminus_backend_install_helper();
 }
@@ -9333,6 +9407,18 @@ static BOOL settings_key_is_appswitchergrid(NSString *key)
     return [key isEqualToString:kSettingsAppSwitcherGridEnabled];
 }
 
+static BOOL settings_key_is_duobar(NSString *key)
+{
+    return [key isEqualToString:kSettingsDuoBarEnabled] ||
+           [key isEqualToString:kSettingsDuoBarShowPercent] ||
+           [key isEqualToString:kSettingsDuoBarColorMode] ||
+           [key isEqualToString:kSettingsDuoBarCustomColor] ||
+           [key isEqualToString:kSettingsDuoBarScalePct] ||
+           [key isEqualToString:kSettingsDuoBarCustomPosition] ||
+           [key isEqualToString:kSettingsDuoBarOffsetX] ||
+           [key isEqualToString:kSettingsDuoBarOffsetY];
+}
+
 static BOOL settings_key_is_floatingdock(NSString *key)
 {
     return [key isEqualToString:kSettingsFloatingDockEnabled];
@@ -10128,6 +10214,41 @@ static void settings_schedule_live_apply_for_key(NSString *key)
         return;
     }
 
+    if (settings_key_is_duobar(key)) {
+        if ([d boolForKey:kSettingsDuoBarEnabled] && g_springboard_rc_ready) {
+            DuoBarConfig cfg = settings_duobar_config_from_defaults(d);
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() ||
+                        ![d boolForKey:kSettingsDuoBarEnabled] ||
+                        !g_springboard_rc_ready) return;
+                    bool ok = duobar_apply_in_session(cfg);
+                    settings_mark_tweak_applied(kSettingsDuoBarEnabled,
+                                                ok && [d boolForKey:kSettingsDuoBarEnabled]);
+                    printf("[SETTINGS] live DuoBar apply result=%d\n", ok);
+                }
+                settings_notify_package_queue_changed_async();
+            });
+        } else if ([d boolForKey:kSettingsDuoBarEnabled] &&
+                   (terminus_backend_is_helper_client() || duobar_live_config_enabled())) {
+            duobar_save_live_config(true, settings_duobar_config_from_defaults(d));
+        } else if (![d boolForKey:kSettingsDuoBarEnabled]) {
+            settings_mark_tweak_applied(kSettingsDuoBarEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            duobar_save_live_config(false, duobar_default_config());
+            if (g_springboard_rc_ready) {
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                    @synchronized (settings_rc_lock()) {
+                        if (g_springboard_rc_ready) duobar_stop_in_session();
+                    }
+                });
+            } else {
+                duobar_forget_remote_state();
+            }
+        }
+        return;
+    }
+
     if ([key isEqualToString:kSettingsLiveWPVideoPath]) {
         settings_notify_package_queue_changed_async();
         return;
@@ -10489,6 +10610,15 @@ void settings_register_defaults(void)
         kSettingsNSBarEnabled: @NO,
         kSettingsNSBarPosition: @(NSBarPositionTopLeft),
 
+        kSettingsDuoBarEnabled:        @NO,
+        kSettingsDuoBarShowPercent:    @YES,
+        kSettingsDuoBarColorMode:      @(DuoBarColorAdaptive),
+        kSettingsDuoBarCustomColor:    @"#FFFFFF",
+        kSettingsDuoBarScalePct:       @100,
+        kSettingsDuoBarCustomPosition: @NO,
+        kSettingsDuoBarOffsetX:        @0,
+        kSettingsDuoBarOffsetY:        @0,
+
         kSettingsNiceBarLiteEnabled: @NO,
         kSettingsNiceBarLiteCelsius: @YES,
         kSettingsNiceBarLiteLayoutTopSideInset: @0,
@@ -10780,6 +10910,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL statBarEnabled = [d boolForKey:kSettingsStatBarEnabled];
             BOOL nsBarEnabled = [d boolForKey:kSettingsNSBarEnabled];
             BOOL niceBarLiteEnabled = [d boolForKey:kSettingsNiceBarLiteEnabled];
+            BOOL duoBarEnabled = [d boolForKey:kSettingsDuoBarEnabled];
             BOOL axonLiteEnabled = [d boolForKey:kSettingsAxonLiteEnabled];
             BOOL appSwitcherGridEnabled = [d boolForKey:kSettingsAppSwitcherGridEnabled];
             BOOL floatingDockEnabled = [d boolForKey:kSettingsFloatingDockEnabled];
@@ -10795,6 +10926,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runStatBar = settings_enabled_tweak_should_run(d, kSettingsStatBarEnabled, springBoardPendingOnly);
             BOOL runNSBar = settings_enabled_tweak_should_run(d, kSettingsNSBarEnabled, springBoardPendingOnly);
             BOOL runNiceBarLite = settings_enabled_tweak_should_run(d, kSettingsNiceBarLiteEnabled, springBoardPendingOnly);
+            BOOL runDuoBar = settings_enabled_tweak_should_run(d, kSettingsDuoBarEnabled, springBoardPendingOnly);
             BOOL runAxonLite = settings_enabled_tweak_should_run(d, kSettingsAxonLiteEnabled, springBoardPendingOnly);
             BOOL runAppSwitcherGrid = settings_enabled_tweak_should_run(d, kSettingsAppSwitcherGridEnabled, springBoardPendingOnly);
             BOOL runFloatingDock = settings_enabled_tweak_should_run(d, kSettingsFloatingDockEnabled, springBoardPendingOnly);
@@ -10845,7 +10977,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 forceSpringBoardRefresh = NO;
                 if (runCarPlaySiri) resetPowercuff = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runDuoBar || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             if (oneConnection && needsSpringBoard && (runPowercuff || resetPowercuff)) {
                 runPowercuff = NO;
@@ -10878,6 +11010,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runStatBar) total++;
             if (runNSBar) total++;
             if (runNiceBarLite) total++;
+            if (runDuoBar) total++;
             if (runAxonLite) total++;
             if (runGravityLite) total++;
             if (runAppSwitcherGrid) total++;
@@ -10902,6 +11035,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runStatBar) [enabledTweaks addObject:@"statbar"];
             if (runNSBar) [enabledTweaks addObject:@"nsbar"];
             if (runNiceBarLite) [enabledTweaks addObject:@"nicebar"];
+            if (runDuoBar) [enabledTweaks addObject:@"duobar"];
             if (runAxonLite) [enabledTweaks addObject:@"axon"];
             if (runAppSwitcherGrid) [enabledTweaks addObject:@"app-switcher-grid"];
             if (runFloatingDock) [enabledTweaks addObject:@"ipad-dock"];
@@ -11747,6 +11881,25 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                         runCompletionMessage = sessionLost;
                         return;
                     }
+                    if (runDuoBar) {
+                        settings_progress(&step, total, "Applying DuoBar");
+                        DuoBarConfig cfg = settings_duobar_config_from_defaults(d);
+                        bool ok = duobar_apply_in_session(cfg);
+                        settings_mark_tweak_applied(kSettingsDuoBarEnabled,
+                                                    ok && [d boolForKey:kSettingsDuoBarEnabled]);
+                        printf("[SETTINGS] DuoBar result=%d\n", ok);
+                        log_user("%s DuoBar %s.\n",
+                                 ok ? "[OK]" : "[WARN]",
+                                 ok ? "applied" : "did not apply cleanly");
+                        if (!ok) [runWarnings addObject:@"DuoBar"];
+                    } else if (!duoBarEnabled && settings_tweak_is_applied(kSettingsDuoBarEnabled)) {
+                        duobar_stop_in_session();
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
                     if (runFloatingDock) {
                         settings_progress(&step, total, "Creating iPad Dock");
                         bool ok = floatingdock_apply_in_session();
@@ -11816,7 +11969,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                         if (ok) {
                             (void)settings_refresh_screen_awake_state("fastlockx install");
                             (void)settings_refresh_screen_lock_state("fastlockx install");
-                            BOOL active = !settings_screen_awake_cached() && settings_screen_locked_cached();
+                            BOOL active = settings_screen_awake_cached() && settings_screen_locked_cached();
                             bool syncOK = fastlockx_lite_set_always_on_active_in_session(active);
                             __sync_lock_test_and_set(&g_fastlockx_lite_remote_active_state,
                                                      syncOK ? (active ? 1 : 0) : -1);
@@ -14680,6 +14833,493 @@ static uint64_t pm_root_call(RemoteCallSession *s, int timeoutMS, const char *fn
 // can open the private ANE transport. It is passed this process's PID and
 // waits for the app to exit before bringing up its own Terminus chain, so the
 // old and new bulk sessions never overlap in one boot.
+static void pm_log_latest_helper_crash_ips(RemoteCallSession *session, pid_t childPid)
+{
+    usleep(600000);
+    BOOL ok = NO;
+    enum {
+        kChunk   = 24576,
+        kPathCap = 1024,
+        kStatOff = 1024,
+        kReadOff = 2048,
+    };
+    uint64_t rbuf = pm_root_call(session, 2000, "malloc",
+                                 (uint64_t)(kReadOff + kChunk), 0, 0, &ok);
+    if (!ok || !rbuf) return;
+
+    NSArray<NSString *> *dirs = @[
+        @"/private/var/mobile/Library/Logs/CrashReporter",
+        @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Logs/CrashReporter",
+        @"/private/var/logs/CrashReporter",
+    ];
+    NSString *bestPath = nil;
+    time_t bestMtime = 0;
+    time_t minSec = time(NULL) - 30;
+    for (NSString *dirPath in dirs) {
+        if (![session remoteWriteString:rbuf value:dirPath.fileSystemRepresentation]) continue;
+        uint64_t dir = pm_root_call(session, 1000, "opendir", rbuf, 0, 0, &ok);
+        if (!ok || !dir) continue;
+        for (int n = 0; n < 4000; n++) {
+            uint64_t ent = pm_root_call(session, 1000, "readdir", dir, 0, 0, &ok);
+            if (!ok || !ent) break;
+            uint8_t head[PM_DIRENT_NAME_OFF];
+            if (![session remoteRead:ent to:head size:sizeof(head)]) break;
+            uint16_t namlen = (uint16_t)(head[PM_DIRENT_NAMLEN_OFF] | (head[PM_DIRENT_NAMLEN_OFF + 1] << 8));
+            if (namlen == 0 || namlen > 255) continue;
+            char name[256];
+            if (![session remoteRead:ent + PM_DIRENT_NAME_OFF to:name size:namlen]) break;
+            name[namlen] = 0;
+            if (!strstr(name, "Cyanide") || !strstr(name, ".ips")) continue;
+            NSString *full = [dirPath stringByAppendingPathComponent:@(name)];
+            if (full.length >= kPathCap) continue;
+            if (![session remoteWriteString:rbuf value:full.fileSystemRepresentation]) continue;
+            int lrc = (int)pm_root_call(session, 1000, "lstat", rbuf, rbuf + kStatOff, 0, &ok);
+            if (!ok || lrc != 0) continue;
+            struct stat st;
+            if (![session remoteRead:rbuf + kStatOff to:&st size:sizeof(st)]) continue;
+            if (st.st_mtimespec.tv_sec >= minSec && st.st_mtimespec.tv_sec >= bestMtime) {
+                bestMtime = st.st_mtimespec.tv_sec;
+                bestPath = full;
+            }
+        }
+        pm_root_call(session, 1000, "closedir", dir, 0, 0, &ok);
+    }
+
+    if (!bestPath.length) {
+        log_user("[TERMINUS] helper crash .ips: none found (pid=%d)\n", (int)childPid);
+        pm_root_call(session, 1000, "free", rbuf, 0, 0, &ok);
+        return;
+    }
+
+    NSMutableData *raw = [NSMutableData data];
+    if ([session remoteWriteString:rbuf value:bestPath.fileSystemRepresentation]) {
+        int fd = (int)pm_root_call(session, 1000, "open", rbuf, O_RDONLY, 0, &ok);
+        if (ok && fd >= 0) {
+            uint8_t localChunk[kChunk];
+            while (raw.length < 131072) {
+                int64_t nr = (int64_t)pm_root_call(session, 2000, "read",
+                                                   (uint64_t)fd, rbuf + kReadOff,
+                                                   (uint64_t)kChunk, &ok);
+                if (!ok || nr <= 0 || nr > (int64_t)kChunk) break;
+                if (![session remoteRead:rbuf + kReadOff to:localChunk size:(uint64_t)nr]) break;
+                [raw appendBytes:localChunk length:(NSUInteger)nr];
+            }
+            pm_root_call(session, 1000, "close", (uint64_t)fd, 0, 0, &ok);
+        }
+    }
+    pm_root_call(session, 1000, "free", rbuf, 0, 0, &ok);
+
+    if (!raw.length) {
+        log_user("[TERMINUS] helper crash .ips unreadable: %s\n", bestPath.UTF8String);
+        return;
+    }
+    NSString *text = [[NSString alloc] initWithData:raw encoding:NSUTF8StringEncoding];
+    NSRange nl = [text rangeOfString:@"\n"];
+    NSString *bodyStr = (nl.location != NSNotFound) ? [text substringFromIndex:nl.location + 1] : text;
+    NSDictionary *body = nil;
+    NSData *bodyData = [bodyStr dataUsingEncoding:NSUTF8StringEncoding];
+    if (bodyData) {
+        body = [NSJSONSerialization JSONObjectWithData:bodyData options:0 error:nil];
+    }
+    if ([body isKindOfClass:NSDictionary.class]) {
+        log_user("[TERMINUS] helper .ips=%s pid=%s termination=%s exception=%s asi=%s\n",
+                 bestPath.lastPathComponent.UTF8String ?: "?",
+                 [body[@"pid"] description].UTF8String ?: "?",
+                 [body[@"termination"] description].UTF8String ?: "?",
+                 [body[@"exception"] description].UTF8String ?: "?",
+                 [body[@"asi"] description].UTF8String ?: "?");
+        NSNumber *ft = body[@"faultingThread"];
+        NSArray *threads = body[@"threads"];
+        NSArray *images = body[@"usedImages"];
+        if (ft && [threads isKindOfClass:NSArray.class] &&
+            ft.unsignedIntegerValue < threads.count) {
+            NSDictionary *t = threads[ft.unsignedIntegerValue];
+            NSArray *frames = t[@"frames"];
+            NSMutableString *bt = [NSMutableString string];
+            NSUInteger cap = MIN(frames.count, (NSUInteger)12);
+            for (NSUInteger i = 0; i < cap; i++) {
+                NSDictionary *f = frames[i];
+                NSNumber *idx = f[@"imageIndex"];
+                NSString *imgName = @"?";
+                if (idx && [images isKindOfClass:NSArray.class] &&
+                    idx.unsignedIntegerValue < images.count) {
+                    imgName = images[idx.unsignedIntegerValue][@"name"] ?: @"?";
+                }
+                [bt appendFormat:@"#%lu %@ + %@ (%@)\n",
+                 (unsigned long)i, imgName, f[@"imageOffset"] ?: @"?", f[@"symbol"] ?: @"?"];
+            }
+            if (bt.length) log_user("[TERMINUS] helper bt:\n%s", bt.UTF8String);
+        }
+    } else {
+        NSString *snip = bodyStr.length > 1500 ? [bodyStr substringToIndex:1500] : bodyStr;
+        log_user("[TERMINUS] helper .ips=%s raw:\n%s\n",
+                 bestPath.lastPathComponent.UTF8String, snip.UTF8String ?: "");
+    }
+}
+
+static BOOL pm_launchd_posix_spawn_helper(RemoteCallSession *session,
+                                          NSString *executable,
+                                          NSString *socketPath,
+                                          NSString *home,
+                                          bool handoff)
+{
+    const char *exeC = executable.fileSystemRepresentation;
+    const char *sockC = socketPath.fileSystemRepresentation;
+    if (!exeC || !exeC[0] || !sockC || !sockC[0] || !home.length) return NO;
+
+    NSString *cachesDir = [home stringByAppendingPathComponent:@"Library/Caches"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:cachesDir
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+    NSString *helperLogPath = [cachesDir
+        stringByAppendingPathComponent:@"terminus-helper.log"];
+    const char *helperLogC = helperLogPath.fileSystemRepresentation;
+    if (helperLogC && helperLogC[0]) {
+        int logFd = open(helperLogC, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (logFd >= 0) close(logFd);
+    }
+
+    uid_t targetUid = getuid();
+    gid_t targetGid = getgid();
+    uid_t targetPersona = 0;
+    BOOL havePersona = NO;
+    typedef int (*kp_get_fn)(uid_t *id);
+    kp_get_fn kpGet = (kp_get_fn)dlsym(RTLD_DEFAULT, "kpersona_get");
+    if (kpGet) {
+        int kpRet = kpGet(&targetPersona);
+        if (kpRet == 0 && targetPersona != 0) havePersona = YES;
+        log_user("[TERMINUS] self identity uid=%u gid=%u persona=%u (kpersona_get=%d)\n",
+                 (unsigned)targetUid, (unsigned)targetGid,
+                 (unsigned)targetPersona, kpRet);
+    } else {
+        log_user("[TERMINUS] self identity uid=%u gid=%u (kpersona_get unavailable)\n",
+                 (unsigned)targetUid, (unsigned)targetGid);
+    }
+
+    NSString *pidStr = [NSString stringWithFormat:@"%d", (int)getpid()];
+    NSString *homeEnv = [NSString stringWithFormat:@"HOME=%@", home];
+    NSString *cfHomeEnv = [NSString stringWithFormat:@"CFFIXED_USER_HOME=%@", home];
+    NSString *tmpDir = NSTemporaryDirectory();
+    if (!tmpDir.length) tmpDir = [home stringByAppendingPathComponent:@"tmp"];
+    NSString *tmpEnv = [NSString stringWithFormat:@"TMPDIR=%@", tmpDir];
+
+    const char *arg0 = exeC;
+    const char *arg1 = "--terminus-helper";
+    const char *arg2 = sockC;
+    const char *arg3 = pidStr.UTF8String;
+    const char *arg4 = handoff ? "--handoff" : NULL;
+    const char *env0 = homeEnv.UTF8String;
+    const char *env1 = cfHomeEnv.UTF8String;
+    const char *env2 = tmpEnv.UTF8String;
+    const char *logPathStr = (helperLogC && helperLogC[0]) ? helperLogC : NULL;
+    if (!arg3 || !env0 || !env1 || !env2) return NO;
+
+    enum {
+        kOffPid         = 0,
+        kOffWaitStatus  = 4,
+        kOffSpawnAttr   = 8,
+        kOffFileActions = 16,
+        kOffPersonaLen  = 24,
+        kOffPersonaId   = 32,
+        kOffNamesCount  = 36,
+        kOffNamesPtr    = 40,
+        kOffTypesPtr    = 48,
+        kOffTypesCount  = 56,
+        kOffArgv        = 64,
+        kOffEnvp        = 112,
+        kOffStrs        = 144,
+    };
+    const char *strs[9] = { arg0, arg1, arg2, arg3, arg4, env0, env1, env2, logPathStr };
+    size_t strLens[9] = {0};
+    size_t strOffs[9] = {0};
+    size_t cursor = kOffStrs;
+    for (int i = 0; i < 9; i++) {
+        if (!strs[i]) continue;
+        strLens[i] = strlen(strs[i]) + 1;
+        strOffs[i] = cursor;
+        cursor += strLens[i];
+    }
+
+    NSMutableData *localBuf = [NSMutableData dataWithLength:cursor];
+    if (!localBuf) return NO;
+    uint8_t *bytes = localBuf.mutableBytes;
+    for (int i = 0; i < 9; i++) {
+        if (strs[i]) memcpy(bytes + strOffs[i], strs[i], strLens[i]);
+    }
+    *(uint64_t *)(bytes + kOffPersonaLen) = 1;
+
+    BOOL ok = NO;
+    uint64_t remoteBuf = pm_root_call(session, 2000, "malloc",
+                                      (uint64_t)cursor, 0, 0, &ok);
+    if (!ok || !remoteBuf) return NO;
+
+    uint64_t *argvPtrs = (uint64_t *)(bytes + kOffArgv);
+    argvPtrs[0] = remoteBuf + strOffs[0];
+    argvPtrs[1] = remoteBuf + strOffs[1];
+    argvPtrs[2] = remoteBuf + strOffs[2];
+    argvPtrs[3] = remoteBuf + strOffs[3];
+    argvPtrs[4] = arg4 ? (remoteBuf + strOffs[4]) : 0;
+    argvPtrs[5] = 0;
+
+    uint64_t *envpPtrs = (uint64_t *)(bytes + kOffEnvp);
+    envpPtrs[0] = remoteBuf + strOffs[5];
+    envpPtrs[1] = remoteBuf + strOffs[6];
+    envpPtrs[2] = remoteBuf + strOffs[7];
+    envpPtrs[3] = 0;
+
+    BOOL spawned = NO;
+    if ([session remoteWrite:remoteBuf from:bytes size:(uint64_t)cursor]) {
+        if (!havePersona) {
+            uint64_t kfRet = [session doRemoteCallStableWithTimeout:2000
+                                                       functionName:"kpersona_find"
+                                                                 x0:0
+                                                                 x1:(uint64_t)targetUid
+                                                                 x2:remoteBuf + kOffPersonaId
+                                                                 x3:remoteBuf + kOffPersonaLen
+                                                                 x4:0 x5:0 x6:0 x7:0];
+            if (remote_call_last_call_ok() && (int64_t)kfRet >= 0) {
+                uint64_t foundLen = 0;
+                uid_t foundId = 0;
+                if ([session remoteRead:remoteBuf + kOffPersonaLen to:&foundLen size:sizeof(foundLen)] &&
+                    [session remoteRead:remoteBuf + kOffPersonaId to:&foundId size:sizeof(foundId)] &&
+                    foundLen >= 1 && foundId != 0) {
+                    targetPersona = foundId;
+                    havePersona = YES;
+                    log_user("[TERMINUS] launchd kpersona_find(uid=%u) -> persona=%u\n",
+                             (unsigned)targetUid, (unsigned)targetPersona);
+                }
+            }
+        }
+
+        mach_port_name_t launchdBsPort = MACH_PORT_NULL;
+        mach_port_type_t launchdBsType = 0;
+        mach_port_t launchdSelf = MACH_PORT_NULL;
+        BOOL madeSendRight = NO;
+        mach_port_t myBootstrap = MACH_PORT_NULL;
+        if (task_get_special_port(mach_task_self_, TASK_BOOTSTRAP_PORT, &myBootstrap) == KERN_SUCCESS &&
+            myBootstrap != MACH_PORT_NULL) {
+            uint64_t bsObj = task_get_ipc_port_object(task_self(), myBootstrap);
+            uint64_t launchdProc = proc_find(1);
+            uint64_t launchdTask = launchdProc ? proc_task(launchdProc) : 0;
+            mach_port_t lSelf = (mach_port_t)pm_root_call(session, 1000, "task_self_trap",
+                                                          0, 0, 0, &ok);
+            if (ok && lSelf != MACH_PORT_NULL && bsObj && launchdTask) {
+                launchdSelf = lSelf;
+                uint64_t mnRet = [session doRemoteCallStableWithTimeout:3000
+                                                           functionName:"mach_port_names"
+                                                                     x0:(uint64_t)launchdSelf
+                                                                     x1:remoteBuf + kOffNamesPtr
+                                                                     x2:remoteBuf + kOffNamesCount
+                                                                     x3:remoteBuf + kOffTypesPtr
+                                                                     x4:remoteBuf + kOffTypesCount
+                                                                     x5:0 x6:0 x7:0];
+                if (remote_call_last_call_ok() && mnRet == KERN_SUCCESS) {
+                    uint64_t nPtr = 0, tPtr = 0;
+                    uint32_t nCnt = 0, tCnt = 0;
+                    if ([session remoteRead:remoteBuf + kOffNamesPtr to:&nPtr size:sizeof(nPtr)] &&
+                        [session remoteRead:remoteBuf + kOffNamesCount to:&nCnt size:sizeof(nCnt)] &&
+                        [session remoteRead:remoteBuf + kOffTypesPtr to:&tPtr size:sizeof(tPtr)] &&
+                        [session remoteRead:remoteBuf + kOffTypesCount to:&tCnt size:sizeof(tCnt)] &&
+                        nPtr && tPtr && nCnt > 0 && nCnt == tCnt && nCnt <= 65536) {
+                        size_t nBytes = (size_t)nCnt * sizeof(mach_port_name_t);
+                        size_t tBytes = (size_t)tCnt * sizeof(mach_port_type_t);
+                        mach_port_name_t *lNames = malloc(nBytes);
+                        mach_port_type_t *lTypes = malloc(tBytes);
+                        if (lNames && lTypes &&
+                            [session remoteRead:nPtr to:lNames size:nBytes] &&
+                            [session remoteRead:tPtr to:lTypes size:tBytes]) {
+                            kutils_find_matching_port_in_task(launchdTask, bsObj,
+                                                              lNames, lTypes, nCnt,
+                                                              &launchdBsPort, &launchdBsType);
+                            log_user("[TERMINUS] launchd bootstrap lookup ports=%u bsObj=0x%llx match=0x%x type=0x%x\n",
+                                     nCnt, (unsigned long long)bsObj, launchdBsPort, launchdBsType);
+                        }
+                        free(lNames);
+                        free(lTypes);
+                    }
+                    if (nPtr && nCnt) {
+                        pm_root_call(session, 1000, "vm_deallocate",
+                                     (uint64_t)launchdSelf, nPtr,
+                                     (uint64_t)nCnt * sizeof(mach_port_name_t), &ok);
+                    }
+                    if (tPtr && tCnt) {
+                        pm_root_call(session, 1000, "vm_deallocate",
+                                     (uint64_t)launchdSelf, tPtr,
+                                     (uint64_t)tCnt * sizeof(mach_port_type_t), &ok);
+                    }
+                }
+            }
+        }
+
+        uint64_t faPtr = 0;
+        if (logPathStr) {
+            uint64_t faInit = pm_root_call(session, 2000, "posix_spawn_file_actions_init",
+                                           remoteBuf + kOffFileActions, 0, 0, &ok);
+            if (ok && faInit == 0) {
+                uint64_t fa1 = [session doRemoteCallStableWithTimeout:2000
+                                                         functionName:"posix_spawn_file_actions_addopen"
+                                                                   x0:remoteBuf + kOffFileActions
+                                                                   x1:STDOUT_FILENO
+                                                                   x2:remoteBuf + strOffs[8]
+                                                                   x3:(uint64_t)(O_WRONLY | O_APPEND)
+                                                                   x4:0644 x5:0 x6:0 x7:0];
+                BOOL ok1 = remote_call_last_call_ok();
+                uint64_t fa2 = [session doRemoteCallStableWithTimeout:2000
+                                                         functionName:"posix_spawn_file_actions_addopen"
+                                                                   x0:remoteBuf + kOffFileActions
+                                                                   x1:STDERR_FILENO
+                                                                   x2:remoteBuf + strOffs[8]
+                                                                   x3:(uint64_t)(O_WRONLY | O_APPEND)
+                                                                   x4:0644 x5:0 x6:0 x7:0];
+                BOOL ok2 = remote_call_last_call_ok();
+                if (ok1 && ok2 && fa1 == 0 && fa2 == 0) {
+                    faPtr = remoteBuf + kOffFileActions;
+                } else {
+                    pm_root_call(session, 1000, "posix_spawn_file_actions_destroy",
+                                 remoteBuf + kOffFileActions, 0, 0, &ok);
+                }
+            }
+        }
+
+        uint64_t attrPtr = 0;
+        uint64_t attrInit = pm_root_call(session, 2000, "posix_spawnattr_init",
+                                         remoteBuf + kOffSpawnAttr, 0, 0, &ok);
+        if (ok && attrInit == 0) {
+            uid_t personaArg = havePersona ? targetPersona : 99;
+            uint64_t pRet = pm_root_call(session, 2000, "posix_spawnattr_set_persona_np",
+                                         remoteBuf + kOffSpawnAttr,
+                                         (uint64_t)personaArg,
+                                         1 /* POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE */, &ok);
+            BOOL okP = ok;
+            uint64_t uRet = pm_root_call(session, 2000, "posix_spawnattr_set_persona_uid_np",
+                                         remoteBuf + kOffSpawnAttr,
+                                         (uint64_t)targetUid, 0, &ok);
+            BOOL okU = ok;
+            uint64_t gRet = pm_root_call(session, 2000, "posix_spawnattr_set_persona_gid_np",
+                                         remoteBuf + kOffSpawnAttr,
+                                         (uint64_t)targetGid, 0, &ok);
+            BOOL okG = ok;
+            if (launchdBsPort != MACH_PORT_NULL && launchdSelf != MACH_PORT_NULL) {
+                if (!(launchdBsType & MACH_PORT_TYPE_SEND)) {
+                    uint64_t irRet = [session doRemoteCallStableWithTimeout:2000
+                                                               functionName:"mach_port_insert_right"
+                                                                         x0:(uint64_t)launchdSelf
+                                                                         x1:(uint64_t)launchdBsPort
+                                                                         x2:(uint64_t)launchdBsPort
+                                                                         x3:MACH_MSG_TYPE_MAKE_SEND
+                                                                         x4:0 x5:0 x6:0 x7:0];
+                    if (remote_call_last_call_ok() && irRet == KERN_SUCCESS) {
+                        madeSendRight = YES;
+                    } else {
+                        log_user("[TERMINUS] launchd MAKE_SEND failed ret=%llu\n",
+                                 (unsigned long long)irRet);
+                    }
+                }
+                if ((launchdBsType & MACH_PORT_TYPE_SEND) || madeSendRight) {
+                    uint64_t spRet = pm_root_call(session, 2000, "posix_spawnattr_setspecialport_np",
+                                                  remoteBuf + kOffSpawnAttr,
+                                                  (uint64_t)launchdBsPort,
+                                                  TASK_BOOTSTRAP_PORT, &ok);
+                    log_user("[TERMINUS] launchd setspecialport bootstrap=0x%x ret=%llu ok=%d\n",
+                             launchdBsPort, (unsigned long long)spRet, ok ? 1 : 0);
+                }
+            }
+            if (okP && okU && okG && pRet == 0 && uRet == 0 && gRet == 0) {
+                attrPtr = remoteBuf + kOffSpawnAttr;
+                log_user("[TERMINUS] launchd posix_spawn persona=%u uid=%u gid=%u\n",
+                         (unsigned)personaArg, (unsigned)targetUid, (unsigned)targetGid);
+            } else {
+                log_user("[TERMINUS] persona setup failed p=%llu(%d) u=%llu(%d) g=%llu(%d)\n",
+                         (unsigned long long)pRet, okP ? 1 : 0,
+                         (unsigned long long)uRet, okU ? 1 : 0,
+                         (unsigned long long)gRet, okG ? 1 : 0);
+                pm_root_call(session, 1000, "posix_spawnattr_destroy",
+                             remoteBuf + kOffSpawnAttr, 0, 0, &ok);
+            }
+        }
+
+        uint64_t spawnRet = [session doRemoteCallStableWithTimeout:4000
+                                                      functionName:"posix_spawn"
+                                                                x0:remoteBuf + kOffPid
+                                                                x1:remoteBuf + strOffs[0]
+                                                                x2:faPtr
+                                                                x3:attrPtr
+                                                                x4:remoteBuf + kOffArgv
+                                                                x5:remoteBuf + kOffEnvp
+                                                                x6:0
+                                                                x7:0];
+        BOOL callOK = remote_call_last_call_ok();
+        if (madeSendRight) {
+            (void)[session doRemoteCallStableWithTimeout:1000
+                                            functionName:"mach_port_mod_refs"
+                                                      x0:(uint64_t)launchdSelf
+                                                      x1:(uint64_t)launchdBsPort
+                                                      x2:MACH_PORT_RIGHT_SEND
+                                                      x3:(uint64_t)(int64_t)(-1)
+                                                      x4:0 x5:0 x6:0 x7:0];
+        }
+        if (attrPtr) {
+            pm_root_call(session, 1000, "posix_spawnattr_destroy",
+                         remoteBuf + kOffSpawnAttr, 0, 0, &ok);
+        }
+        if (faPtr) {
+            pm_root_call(session, 1000, "posix_spawn_file_actions_destroy",
+                         remoteBuf + kOffFileActions, 0, 0, &ok);
+        }
+
+        if (!callOK) {
+            g_pm_root_session_suspect = YES;
+            log_user("[TERMINUS] launchd posix_spawn did not complete (transport)\n");
+        } else {
+            pid_t childPid = 0;
+            if ([session remoteRead:remoteBuf + kOffPid to:&childPid size:sizeof(childPid)] &&
+                spawnRet == 0 && childPid > 1) {
+                log_user("[TERMINUS] launchd posix_spawn helper pid=%d\n", (int)childPid);
+                usleep(300000);
+                BOOL waitOK = NO;
+                int wp = (int)pm_root_call(session, 2000, "waitpid",
+                                           (uint64_t)childPid,
+                                           remoteBuf + kOffWaitStatus,
+                                           WNOHANG, &waitOK);
+                if (waitOK && wp == childPid) {
+                    int wstatus = 0;
+                    (void)[session remoteRead:remoteBuf + kOffWaitStatus
+                                           to:&wstatus size:sizeof(wstatus)];
+                    int exited = WIFEXITED(wstatus) ? 1 : 0;
+                    int ecode = exited ? WEXITSTATUS(wstatus) : -1;
+                    int signaled = WIFSIGNALED(wstatus) ? 1 : 0;
+                    int sig = signaled ? WTERMSIG(wstatus) : 0;
+                    log_user("[TERMINUS] helper pid=%d exited early status=0x%x "
+                             "(exited=%d code=%d signaled=%d sig=%d)\n",
+                             (int)childPid, wstatus, exited, ecode, signaled, sig);
+                    NSString *hlog = [NSString stringWithContentsOfFile:helperLogPath
+                                                               encoding:NSUTF8StringEncoding
+                                                                  error:nil];
+                    if (hlog.length) {
+                        if (hlog.length > 1500) {
+                            hlog = [hlog substringFromIndex:hlog.length - 1500];
+                        }
+                        log_user("[TERMINUS] helper log:\n%s\n", hlog.UTF8String);
+                    }
+                    pm_log_latest_helper_crash_ips(session, childPid);
+                    spawned = NO;
+                } else {
+                    log_user("[TERMINUS] helper pid=%d live check waitpid=%d ok=%d\n",
+                             (int)childPid, wp, waitOK ? 1 : 0);
+                    spawned = YES;
+                }
+            } else {
+                log_user("[TERMINUS] launchd posix_spawn failed ret=%llu childPid=%d\n",
+                         (unsigned long long)spawnRet, (int)childPid);
+            }
+        }
+    }
+
+    pm_root_call(session, 1000, "free", remoteBuf, 0, 0, &ok);
+    return spawned;
+}
+
 bool terminus_backend_install_helper_with_handoff(bool handoff)
 {
     if (terminus_backend_is_helper_process() ||
@@ -14735,67 +15375,100 @@ bool terminus_backend_install_helper_with_handoff(bool handoff)
 
     __block BOOL installed = NO;
     NSString *error = nil;
+    const BOOL canWriteLaunchDaemons = (access("/Library/LaunchDaemons", W_OK) == 0);
     (void)pm_with_launchd_session("install Terminus helper", &error,
         ^(RemoteCallSession *session) {
             BOOL ok = NO;
-            uint64_t content = pm_root_call(session, 2000, "malloc",
-                                            plistLength + 1, 0, 0, &ok);
-            if (!ok || !content) return;
-            if (![session remoteWriteString:content value:plistCString]) {
-                pm_root_call(session, 1000, "free", content, 0, 0, &ok);
-                return;
-            }
-            uint64_t path = pm_root_call(session, 2000, "malloc",
-                                         pathLength + 1, 0, 0, &ok);
-            if (!ok || !path) {
-                pm_root_call(session, 1000, "free", content, 0, 0, &ok);
-                return;
-            }
-            if (![session remoteWriteString:path value:plistPathCString]) {
-                pm_root_call(session, 1000, "free", path, 0, 0, &ok);
-                pm_root_call(session, 1000, "free", content, 0, 0, &ok);
-                return;
-            }
-            int fd = (int)pm_root_call(session, 2000, "open", path,
-                                       O_WRONLY | O_CREAT | O_TRUNC, 0644, &ok);
-            if (ok && fd >= 0) {
-                uint64_t wrote = pm_root_call(session, 3000, "write", fd,
-                                              content, plistLength, &ok);
-                pm_root_call(session, 1000, "close", fd, 0, 0, &ok);
-                if (ok && wrote == plistLength) {
-                    NSString *command = [NSString stringWithFormat:
-                        @"launchctl bootstrap system %@ 2>/dev/null || "
-                         "launchctl load -w %@", plistPath, plistPath];
-                    const char *commandCString = command.UTF8String;
-                    if (commandCString) {
-                        uint64_t commandBuffer = pm_root_call(session, 2000,
-                                                              "malloc",
-                                                              strlen(commandCString) + 1,
-                                                              0, 0, &ok);
-                        if (ok && commandBuffer) {
-                            if ([session remoteWriteString:commandBuffer
-                                                     value:commandCString]) {
-                                pm_root_call(session, 3000, "system",
-                                             commandBuffer, 0, 0, &ok);
-                                if (ok) installed = YES;
+            if (canWriteLaunchDaemons) {
+                uint64_t content = pm_root_call(session, 2000, "malloc",
+                                                plistLength + 1, 0, 0, &ok);
+                if (!ok || !content) return;
+                if (![session remoteWriteString:content value:plistCString]) {
+                    pm_root_call(session, 1000, "free", content, 0, 0, &ok);
+                    return;
+                }
+                uint64_t path = pm_root_call(session, 2000, "malloc",
+                                             pathLength + 1, 0, 0, &ok);
+                if (!ok || !path) {
+                    pm_root_call(session, 1000, "free", content, 0, 0, &ok);
+                    return;
+                }
+                if (![session remoteWriteString:path value:plistPathCString]) {
+                    pm_root_call(session, 1000, "free", path, 0, 0, &ok);
+                    pm_root_call(session, 1000, "free", content, 0, 0, &ok);
+                    return;
+                }
+                int fd = (int)pm_root_call(session, 2000, "open", path,
+                                           O_WRONLY | O_CREAT | O_TRUNC, 0644, &ok);
+                if (ok && fd >= 0) {
+                    uint64_t wrote = pm_root_call(session, 3000, "write", fd,
+                                                  content, plistLength, &ok);
+                    pm_root_call(session, 1000, "close", fd, 0, 0, &ok);
+                    if (ok && wrote == plistLength) {
+                        NSString *command = [NSString stringWithFormat:
+                            @"launchctl bootstrap system %@ 2>/dev/null || "
+                             "launchctl load -w %@", plistPath, plistPath];
+                        const char *commandCString = command.UTF8String;
+                        if (commandCString) {
+                            uint64_t commandBuffer = pm_root_call(session, 2000,
+                                                                  "malloc",
+                                                                  strlen(commandCString) + 1,
+                                                                  0, 0, &ok);
+                            if (ok && commandBuffer) {
+                                if ([session remoteWriteString:commandBuffer
+                                                         value:commandCString]) {
+                                    pm_root_call(session, 3000, "system",
+                                                 commandBuffer, 0, 0, &ok);
+                                    if (ok) installed = YES;
+                                }
+                                pm_root_call(session, 1000, "free", commandBuffer,
+                                             0, 0, &ok);
                             }
-                            pm_root_call(session, 1000, "free", commandBuffer,
-                                         0, 0, &ok);
                         }
                     }
                 }
+                pm_root_call(session, 1000, "free", path, 0, 0, &ok);
+                pm_root_call(session, 1000, "free", content, 0, 0, &ok);
             }
-            pm_root_call(session, 1000, "free", path, 0, 0, &ok);
-            pm_root_call(session, 1000, "free", content, 0, 0, &ok);
+
+            // Stock iOS 27 has a sealed read-only rootfs (/Library/LaunchDaemons
+            // returns EROFS). Directly spawn the helper from launchd via posix_spawn
+            // so no rootfs write is needed.
+            if (!installed) {
+                installed = pm_launchd_posix_spawn_helper(session, executable,
+                                                          socketPath, home,
+                                                          handoff);
+            }
         });
+    if (handoff) {
+        pm_teardown_fastkill_session_for_terminate("helper handoff");
+    }
     if (installed) {
-        // The helper binds its socket before starting the ANE chain. Wait for
-        // that socket so the next app launch attaches instead of racing into
-        // a second local Terminus chain.
         const char *socketCString = socketPath.fileSystemRepresentation;
-        for (int i = 0; i < 100; i++) {
-            if (socketCString && access(socketCString, F_OK) == 0) break;
-            usleep(100000);
+        NSString *portPath = [home stringByAppendingPathComponent:@"Library/Caches/h.port"];
+        const char *portCString = portPath.fileSystemRepresentation;
+        bool socketReady = false;
+        for (int i = 0; i < 600; i++) {
+            if ((socketCString && access(socketCString, F_OK) == 0) ||
+                (portCString && access(portCString, F_OK) == 0)) {
+                socketReady = true;
+                break;
+            }
+            usleep(10000);
+        }
+        if (!socketReady) {
+            log_user("[TERMINUS] helper socket did not appear at %s; staying on local session\n",
+                     socketCString ?: "?");
+            NSString *hlog = [NSString stringWithContentsOfFile:logPath
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:nil];
+            if (hlog.length) {
+                if (hlog.length > 1500) {
+                    hlog = [hlog substringFromIndex:hlog.length - 1500];
+                }
+                log_user("[TERMINUS] helper log:\n%s\n", hlog.UTF8String);
+            }
+            installed = NO;
         }
     }
     printf("[TERMINUS] helper install %s (plist=%s)%s%s\n",
@@ -17425,6 +18098,41 @@ static NSUInteger settings_tab_index_for_title(UITabBarController *tab, NSString
     ];
 }
 
+- (NSArray<NSDictionary *> *)duoBarRows
+{
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSInteger mode = [d integerForKey:kSettingsDuoBarColorMode];
+    NSString *hex = [d stringForKey:kSettingsDuoBarCustomColor] ?: @"#FFFFFF";
+    BOOL applied = settings_tweak_is_applied(kSettingsDuoBarEnabled);
+    NSMutableArray<NSDictionary *> *rows = [NSMutableArray arrayWithArray:@[
+        @{ @"kind": @"info",
+           @"title": applied ? @"Status: Active" : @"Status: Stock",
+           @"subtitle": @"One-shot iPhone Duo circular indicator in SpringBoard (battery ring, Wi-Fi/airplane, cellular dots). Respring always restores stock." },
+        @{ @"kind": @"toggle", @"key": kSettingsDuoBarShowPercent, @"title": @"Battery Percentage" },
+        @{ @"kind": @"info",
+           @"title": @"Color Mode",
+           @"subtitle": settings_duobar_color_mode_name(mode) },
+        @{ @"kind": @"button", @"title": @"Choose Color Mode…", @"action": @"duobar-color-mode" },
+    ]];
+    if (mode == DuoBarColorCustom) {
+        [rows addObject:@{ @"kind": @"button",
+                           @"title": [NSString stringWithFormat:@"Custom Hex (%@)…", hex],
+                           @"action": @"duobar-custom-color" }];
+    }
+    [rows addObjectsFromArray:@[
+        @{ @"kind": @"slider", @"key": kSettingsDuoBarScalePct,
+           @"title": @"Scale", @"min": @50, @"max": @180, @"step": @5, @"unit": @"%", @"default": @100 },
+        @{ @"kind": @"toggle", @"key": kSettingsDuoBarCustomPosition, @"title": @"Custom Position" },
+        @{ @"kind": @"slider", @"key": kSettingsDuoBarOffsetX,
+           @"title": @"Horizontal Offset", @"min": @(-60), @"max": @60, @"step": @1, @"unit": @"pt", @"default": @0 },
+        @{ @"kind": @"slider", @"key": kSettingsDuoBarOffsetY,
+           @"title": @"Vertical Offset", @"min": @(-30), @"max": @30, @"step": @1, @"unit": @"pt", @"default": @0 },
+        @{ @"kind": @"button", @"title": @"Reset to Defaults", @"action": @"duobar-reset" },
+        @{ @"kind": @"button", @"title": @"Restore Stock Status Bar", @"action": @"duobar-restore", @"destructive": @YES },
+    ]];
+    return rows;
+}
+
 - (NSArray<NSDictionary *> *)nicebarLiteRows
 {
     return @[
@@ -17969,6 +18677,10 @@ static const NSInteger kPasscodePreviewRow = 1;
                                                                        (long)[d integerForKey:kSettingsStatBarRefreshRateSec]]}];
     } else if (section == SectionNSBar) {
         [out addObject:@{@"title": @"Position", @"value": settings_nsbar_position_name([d integerForKey:kSettingsNSBarPosition])}];
+    } else if (section == SectionDuoBar) {
+        [out addObject:@{@"title": @"Battery %", @"value": [d boolForKey:kSettingsDuoBarShowPercent] ? @"On" : @"Off"}];
+        [out addObject:@{@"title": @"Color",     @"value": settings_duobar_color_mode_name([d integerForKey:kSettingsDuoBarColorMode])}];
+        [out addObject:@{@"title": @"Scale",     @"value": [NSString stringWithFormat:@"%ld%%", (long)[d integerForKey:kSettingsDuoBarScalePct]]}];
     } else if (section == SectionNiceBarLite) {
         for (NSInteger i = 0; i < NiceBarLiteSlotCount; i++) {
             NSInteger kind = [d integerForKey:settings_nicebar_key(kSettingsNiceBarLiteSlotKindPrefix, i)];
@@ -18050,6 +18762,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionStatBar:   return self.statbarRows;
         case SectionNSBar:     return self.nsbarRows;
         case SectionNiceBarLite: return self.nicebarLiteRows;
+        case SectionDuoBar:    return self.duoBarRows;
         case SectionAxonLite:  return self.axonLiteRows;
         case SectionAppSwitcherGrid: return self.appSwitcherGridRows;
         case SectionFloatingDock: return self.floatingDockRows;
@@ -18089,6 +18802,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         @{ @"title": @"StatBar",            @"icon": @"thermometer.medium",                  @"color": [UIColor systemRedColor],    @"section": @(SectionStatBar) },
         @{ @"title": @"NSBar",              @"icon": @"network",                             @"color": [UIColor systemBlueColor],   @"section": @(SectionNSBar) },
         @{ @"title": @"NiceBar Lite",       @"icon": @"textformat.size",                     @"color": [UIColor systemTealColor],   @"section": @(SectionNiceBarLite) },
+        @{ @"title": @"DuoBar",             @"icon": @"circle.dashed.inset.filled",          @"color": [UIColor systemGreenColor],  @"section": @(SectionDuoBar) },
         @{ @"title": @"Axon Lite",          @"icon": @"bell.badge.fill",                     @"color": [UIColor systemRedColor],    @"section": @(SectionAxonLite) },
 #if CYANIDE_EXPERIMENTAL_TWEAKS_AVAILABLE
         @{ @"title": @"FastLockX Lite",     @"icon": @"lock.open.fill",                      @"color": [UIColor systemGreenColor],  @"section": @(SectionFastLockXLite) },
@@ -18537,6 +19251,9 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
     }
     if (s == SectionNiceBarLite) {
         return @"Tap a box to choose what it shows. NiceBar Lite places plain text in the configured status-bar slots around the notch or Dynamic Island, including the bottom center position. Weather is fetched from your current location through Open-Meteo and follows the Celsius toggle.";
+    }
+    if (s == SectionDuoBar) {
+        return @"iPhone Duo-style circular status indicator ported from 34306/DuoBar. Combines battery ring, Wi-Fi / Airplane Mode, and cellular dots into one circle and hides the stock right-side icons in SpringBoard. Runs natively inside SpringBoard without keeping a live session open.";
     }
     if (s == SectionAxonLite) {
         return @"RemoteCall-only Axon port. It uses a live app-side loop rather than substrate hooks, so it lasts for the active Cyanide SpringBoard session.";
@@ -20298,6 +21015,60 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
         }]];
     }
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    settings_present_controller(ac, self);
+}
+
+- (void)presentDuoBarColorModePicker
+{
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"DuoBar Color Mode"
+                                                                message:@"Adaptive matches the current SpringBoard status bar tint."
+                                                         preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray<NSNumber *> *modes = @[
+        @(DuoBarColorAdaptive),
+        @(DuoBarColorWhite),
+        @(DuoBarColorBlack),
+        @(DuoBarColorCustom),
+    ];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSInteger current = [d integerForKey:kSettingsDuoBarColorMode];
+    for (NSNumber *number in modes) {
+        NSInteger mode = number.integerValue;
+        NSString *title = settings_duobar_color_mode_name(mode);
+        if (mode == current) title = [title stringByAppendingString:@" ✓"];
+        [ac addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            [d setInteger:mode forKey:kSettingsDuoBarColorMode];
+            [d synchronize];
+            settings_schedule_live_apply_for_key(kSettingsDuoBarColorMode);
+            [self reloadSectionOrAll:SectionDuoBar];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    settings_present_controller(ac, self);
+}
+
+- (void)presentDuoBarCustomColorEditor
+{
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSString *current = [d stringForKey:kSettingsDuoBarCustomColor] ?: @"#FFFFFF";
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Custom Hex Color"
+                                                                message:@"Enter #RRGGBB or #AARRGGBB."
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = current;
+        tf.placeholder = @"#FFFFFF";
+        tf.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+        NSString *raw = [ac.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (!raw.length) raw = @"#FFFFFF";
+        if (![raw hasPrefix:@"#"]) raw = [@"#" stringByAppendingString:raw];
+        [d setObject:raw forKey:kSettingsDuoBarCustomColor];
+        [d synchronize];
+        settings_schedule_live_apply_for_key(kSettingsDuoBarCustomColor);
+        [self reloadSectionOrAll:SectionDuoBar];
+    }]];
     settings_present_controller(ac, self);
 }
 
@@ -23274,7 +24045,7 @@ void cyanide_present_contact(UIViewController *host)
                         if (ok) {
                             (void)settings_refresh_screen_awake_state("fastlockx direct enable");
                             (void)settings_refresh_screen_lock_state("fastlockx direct enable");
-                            BOOL active = !settings_screen_awake_cached() && settings_screen_locked_cached();
+                            BOOL active = settings_screen_awake_cached() && settings_screen_locked_cached();
                             bool syncOK = fastlockx_lite_set_always_on_active_in_session(active);
                             __sync_lock_test_and_set(&g_fastlockx_lite_remote_active_state,
                                                      syncOK ? (active ? 1 : 0) : -1);
@@ -23383,6 +24154,54 @@ void cyanide_present_contact(UIViewController *host)
         NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
         if ([row[@"action"] isEqualToString:@"nsbar-position"]) {
             [self presentNSBarPositionPicker];
+        }
+        return;
+    }
+
+    if (indexPath.section == SectionDuoBar) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        NSString *action = row[@"action"];
+        if ([action isEqualToString:@"duobar-color-mode"]) {
+            [self presentDuoBarColorModePicker];
+        } else if ([action isEqualToString:@"duobar-custom-color"]) {
+            [self presentDuoBarCustomColorEditor];
+        } else if ([action isEqualToString:@"duobar-reset"]) {
+            NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+            [d setBool:YES forKey:kSettingsDuoBarShowPercent];
+            [d setInteger:DuoBarColorAdaptive forKey:kSettingsDuoBarColorMode];
+            [d setObject:@"#FFFFFF" forKey:kSettingsDuoBarCustomColor];
+            [d setInteger:100 forKey:kSettingsDuoBarScalePct];
+            [d setBool:NO forKey:kSettingsDuoBarCustomPosition];
+            [d setInteger:0 forKey:kSettingsDuoBarOffsetX];
+            [d setInteger:0 forKey:kSettingsDuoBarOffsetY];
+            [d synchronize];
+            settings_schedule_live_apply_for_key(kSettingsDuoBarShowPercent);
+            [self reloadSectionOrAll:SectionDuoBar];
+        } else if ([action isEqualToString:@"duobar-restore"]) {
+            NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+            [d setBool:NO forKey:kSettingsDuoBarEnabled];
+            [d synchronize];
+            settings_mark_tweak_applied(kSettingsDuoBarEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            duobar_save_live_config(false, duobar_default_config());
+            if (!g_springboard_rc_ready) {
+                duobar_forget_remote_state();
+                log_user("[DUOBAR] Disabled. Respring to restore the stock status bar if DuoBar is currently visible.\n");
+                [self reloadSectionOrAll:SectionDuoBar];
+                return;
+            }
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
+                    bool ok = duobar_stop_in_session();
+                    log_user("%s DuoBar restore %s.\n",
+                             ok ? "[OK]" : "[WARN]",
+                             ok ? "completed" : "did not find an active overlay; respring restores stock");
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self reloadSectionOrAll:SectionDuoBar];
+                });
+            });
         }
         return;
     }

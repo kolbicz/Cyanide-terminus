@@ -197,11 +197,17 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
     // before the first prime; the marker can then be safely recovered without
     // a reboot.
     NSError *prePrimeRestoreError = nil;
+    KRWModelLoadResult *preZero1 = nil, *preMax1 = nil;
+    KRWModelLoadResult *preZero2 = nil, *preMax2 = nil;
     if (![self composedWrite64AtAddress:control + 0x18
                                   value:originalData
+                         zeroLoadResult:&preZero1
+                          maxLoadResult:&preMax1
                                   error:&prePrimeRestoreError] ||
         ![self composedWrite64AtAddress:ackControl + 0x18
                                   value:ackOriginalData
+                         zeroLoadResult:&preZero2
+                          maxLoadResult:&preMax2
                                   error:&prePrimeRestoreError]) {
         return [self fail:[NSString stringWithFormat:
             @"bulk pre-prime output pointer restore failed: %@",
@@ -227,6 +233,10 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
             @"bulk acknowledgement-cache prime failed kr=0x%x count=%u",
             hostReturn, hostCount] code:84 error:error];
     }
+    [self releaseObservedLoadResult:preZero1];
+    [self releaseObservedLoadResult:preMax1];
+    [self releaseObservedLoadResult:preZero2];
+    [self releaseObservedLoadResult:preMax2];
 
     // Publish cleanup state before either record is frozen. A carrier error
     // can still leave its mapped store visible, so teardown must be able to
@@ -248,11 +258,15 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
     _bulk.startTicks = mach_absolute_time();
 
     NSError *ackError = nil;
+    KRWModelLoadResult *freezeAckLastRes = nil;
+    KRWModelLoadResult *freezeAckCurrentRes = nil;
     BOOL freezeAckLast = [self write64MaxAtAddress:ackControl
                                              value:UINT64_MAX
+                                        loadResult:&freezeAckLastRes
                                              error:&ackError];
     BOOL freezeAckCurrent = freezeAckLast &&
         [self write64MaxAtAddress:ackControl + 8 value:0x100
+                       loadResult:&freezeAckCurrentRes
                             error:&ackError];
     NSData *ackFrozen = freezeAckCurrent ? BulkHostStatisticsCacheCopy(
         _target.bulkReadAckFlavor, _target.bulkReadAckCount, 1,
@@ -344,14 +358,20 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
     }
     [self releaseObservedLoadResult:ackZeroResult];
     [self releaseObservedLoadResult:ackMaxResult];
+    [self releaseObservedLoadResult:freezeAckLastRes];
+    [self releaseObservedLoadResult:freezeAckCurrentRes];
     _bulk.ackReady = YES;
 
     NSError *freezeError = nil;
+    KRWModelLoadResult *freezeLastRes = nil;
+    KRWModelLoadResult *freezeCurrentRes = nil;
     BOOL freezeLast = [self write64MaxAtAddress:control
                                           value:UINT64_MAX
+                                     loadResult:&freezeLastRes
                                           error:&freezeError];
     BOOL freezeCurrent = freezeLast &&
         [self write64MaxAtAddress:control + 8 value:0x100
+                       loadResult:&freezeCurrentRes
                             error:&freezeError];
     if (!freezeCurrent) {
         NSError *cleanupError = nil;
@@ -421,6 +441,8 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
                 cleanupError.localizedDescription] : @""]
                          code:84 error:error];
     }
+    [self releaseObservedLoadResult:freezeLastRes];
+    [self releaseObservedLoadResult:freezeCurrentRes];
 
     // Socket setup and the demo share this temporary ANE read implementation.
     // Switch the complete function pair once. Session teardown restores the

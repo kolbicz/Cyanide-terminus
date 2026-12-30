@@ -332,13 +332,23 @@ bool thread_disable_user_jop(uint64_t threadAddr)
         // lane is the padding before machine.contextData and is never read.
         // A plain 32-bit exact store is rejected on these profiles (the JOP
         // disable never lands), which wedges the RemoteCall init watchdog.
+        // On a socket carrier, write the exact qword directly while preserving
+        // the high lane.
         uint64_t q = kread64(threadAddr + off_thread_machine_flags);
         uint32_t flags = (uint32_t)q;
         if (flags & kDisableUserJop) return true;
-        uint64_t desired = (1ULL << 32) |
-                           (uint64_t)(flags | kDisableUserJop);
-        int r = terminus_backend_kmax64(
-            threadAddr + off_thread_machine_flags, desired);
+        int r = 0;
+        if (terminus_backend_uses_socket_carrier()) {
+            uint64_t desired = (q & ~0xffffffffULL) |
+                               (uint64_t)(flags | kDisableUserJop);
+            r = terminus_backend_kwrite64_exact(
+                threadAddr + off_thread_machine_flags, desired);
+        } else {
+            uint64_t desired = (1ULL << 32) |
+                               (uint64_t)(flags | kDisableUserJop);
+            r = terminus_backend_kmax64(
+                threadAddr + off_thread_machine_flags, desired);
+        }
         uint64_t q2 = kread64(threadAddr + off_thread_machine_flags);
         if (r != 0 || !((uint32_t)q2 & kDisableUserJop)) {
             printf("[RC] disable_user_jop: max write failed thread=%#llx "

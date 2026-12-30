@@ -575,8 +575,10 @@ typedef struct {
             // sets the count, first buffer, tail, and last-record link in
             // one operation before this thread calls receive.
             setupWrites |= 1U << 4;
+            KRWModelLoadResult *tailInstallResult = nil;
             if (![self write64MaxAtAddress:socketAddress + 0x90
                                    value:pageAlias + 0x100
+                              loadResult:&tailInstallResult
                                    error:&operationError]) {
                 failure = [NSString stringWithFormat:
                     @"receive tail install failed: %@",
@@ -617,12 +619,18 @@ typedef struct {
                     errno, KRWHex64(value)];
                 break;
             }
+            if (tailInstallResult && tailInstallResult.programHandle != 0) {
+                [_transport acknowledgeObservedLoadResult:tailInstallResult error:nil];
+            }
             message->length = 0;
             __sync_synchronize();
             if (send(fds[0], &changedMarker, sizeof(changedMarker), 0) !=
                     sizeof(changedMarker) || *marker != changedMarker) {
                 failure = @"socket carrier did not write the app page";
                 break;
+            }
+            if (tailInstallResult && tailInstallResult.programHandle != 0) {
+                [_transport acknowledgeObservedLoadResult:tailInstallResult error:nil];
             }
             message->length = 0;
             __sync_synchronize();
@@ -674,6 +682,9 @@ typedef struct {
                 value != scratchChanged) {
                 failure = @"socket carrier kernel write did not read back";
                 break;
+            }
+            if (tailInstallResult && tailInstallResult.programHandle != 0) {
+                [_transport acknowledgeObservedLoadResult:tailInstallResult error:nil];
             }
             message->length = 0;
             __sync_synchronize();

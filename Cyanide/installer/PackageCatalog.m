@@ -121,6 +121,7 @@ static const NSInteger kSecSBC              = SectionSBC;
 static const NSInteger kSecStatBar          = SectionStatBar;
 static const NSInteger kSecNSBar            = SectionNSBar;
 static const NSInteger kSecNiceBarLite      = SectionNiceBarLite;
+static const NSInteger kSecDuoBar           = SectionDuoBar;
 static const NSInteger kSecPowercuff        = SectionPowercuff;
 static const NSInteger kSecDragCoefficient  = SectionDragCoefficient;
 static const NSInteger kSecLayoutExtras     = SectionLayoutExtras;
@@ -195,6 +196,19 @@ static const NSInteger kSecCarrierAlias     = SectionCarrierAlias;
                                      enabledKey:kSettingsNiceBarLiteEnabled
                                           isNew:NO];
         niceBarLite.settingsSection = kSecNiceBarLite;
+
+        Package *duoBar = [[Package alloc] initWithIdentifier:@"com.darksword.duobar"
+                                           name:@"DuoBar"
+                               shortDescription:@"iPhone Duo-style circular status indicator"
+                                longDescription:@"Combines battery level, charging/low-power ring colors, Wi-Fi strength (or Airplane Mode), and cellular signal dots into one iPhone Duo-style circle in the SpringBoard status bar, hiding the stock right-side icons.\n\nConfigure battery percentage, color mode, custom hex, scale, and position in Settings. Ported from 34306/DuoBar."
+                                        version:version
+                                         author:@"34306"
+                                       category:@"Status Bar"
+                                     symbolName:@"circle.dashed.inset.filled"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsDuoBarEnabled
+                                          isNew:YES];
+        duoBar.settingsSection = kSecDuoBar;
 
 #if CYANIDE_EXPERIMENTAL_TWEAKS_AVAILABLE
 #endif
@@ -463,6 +477,7 @@ static const NSInteger kSecCarrierAlias     = SectionCarrierAlias;
             statBar,
             nsBar,
             niceBarLite,
+            duoBar,
             sbc,
             layoutExtras,
             powercuff,

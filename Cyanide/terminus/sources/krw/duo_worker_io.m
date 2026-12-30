@@ -199,7 +199,17 @@ static BOOL RCIOTransferTimedNonblocking(int fd, void *buffer, size_t size,
         if (errno != EAGAIN && errno != EWOULDBLOCK) return NO;
         uint64_t now = RCIOMonotonicMilliseconds();
         if (!started || !now || now - started >= timeoutMs) return NO;
-        usleep(10000);
+        uint64_t remMs = timeoutMs - (now - started);
+        uint64_t waitMs = remMs < 50 ? remMs : 50;
+        fd_set fds;
+        FD_ZERO(&fds);
+        FD_SET(fd, &fds);
+        struct timeval tv = {
+            .tv_sec = (time_t)(waitMs / 1000),
+            .tv_usec = (suseconds_t)((waitMs % 1000) * 1000),
+        };
+        int sel = select(fd + 1, writing ? NULL : &fds, writing ? &fds : NULL, NULL, &tv);
+        if (sel < 0 && errno != EINTR) return NO;
     }
     return YES;
 }
@@ -357,7 +367,7 @@ BOOL RCDuoWorkerIOConnect(RCDuoWorkerIO *io,
             return NO;
         }
         close(fd);
-        sleep(1);
+        usleep(attempt <= 60 ? 5000 : 250000);
     }
     if (error) *error = RCIOError(7, @"foreground worker did not connect");
     return NO;
@@ -508,6 +518,11 @@ BOOL RCDuoWorkerIOTROBegin(RCDuoWorkerIO *io,
     if (!received || reply.magic != kDuoWorkerIOMagic ||
         reply.sequence != request.sequence || reply.length != 0 ||
         reply.status != KRWStatusOK) {
+        io->pendingScriptSequence = 0;
+        if (io->fd >= 0) {
+            close(io->fd);
+            io->fd = -1;
+        }
         if (error) *error = RCIOError(12,
             @"TRO script owner store was not acknowledged");
         return NO;
@@ -980,7 +995,7 @@ static BOOL RCIOWorkerTROScript(
     }
 
     // All following kernel I/O is initiated here, with no controller request.
-    usleep(100000);
+    usleep(10000);
     RCDuoTROResult result = {.phase = 1};
     uint64_t raw = 0, kstack = 0, savedSP = 0;
     uint64_t maskSlot = 0, retargetReadback = 0, mutexWord = 0;
@@ -995,7 +1010,7 @@ static BOOL RCIOWorkerTROScript(
         goto release_mutex;
     }
     readSessionOpen = YES;
-    for (unsigned attempt = 1; attempt <= 3; ++attempt) {
+    for (unsigned attempt = 1; attempt <= 6; ++attempt) {
         result.phase = 2;
         if (RCIOWorkerRead64(plan.helperThread +
                 o->thread_machine_kstackptr, &raw, "kstack")) {
@@ -1010,7 +1025,7 @@ static BOOL RCIOWorkerTROScript(
         fprintf(stderr,
             "RC DUO WORKER_IO script_wait_helper attempt=%u raw=0x%016llx\n",
             attempt, raw);
-        usleep(50000);
+        usleep(15000);
     }
     if (!RCIOIsKernelPointer(result.kernelSP)) goto release_mutex;
     result.phase = 3;

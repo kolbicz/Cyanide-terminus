@@ -44,6 +44,10 @@ static BOOL UsesH12Carrier(const KRWTarget *target) {
 - (BOOL)validateAlignedWriteAddress:(uint64_t)address
                               error:(NSError **)error;
 - (BOOL)validateMaxWriteAddress:(uint64_t)address error:(NSError **)error;
+- (BOOL)failTransport:(NSString *)operation
+                 code:(NSInteger)code
+         underlying:(NSError *)underlying
+                error:(NSError **)error;
 - (BOOL)expectedFailResult:(KRWModelLoadResult *)result
                         op:(NSString *)op
                      error:(NSError **)error;
@@ -76,6 +80,17 @@ static BOOL UsesH12Carrier(const KRWTarget *target) {
             KRWHex64(address)] code:21 error:error];
     }
     return YES;
+}
+
+- (BOOL)failTransport:(NSString *)operation
+                 code:(NSInteger)code
+         underlying:(NSError *)underlying
+                error:(NSError **)error {
+    NSString *detail = underlying.localizedDescription;
+    NSString *message = detail.length ?
+        [NSString stringWithFormat:@"%@ transport failure: %@", operation, detail] :
+        [NSString stringWithFormat:@"%@ transport failure", operation];
+    return [self fail:message code:code error:error];
 }
 
 - (BOOL)expectedFailResult:(KRWModelLoadResult *)result
@@ -248,9 +263,13 @@ static BOOL UsesH12Carrier(const KRWTarget *target) {
                              code:23 error:error];
         }
     }
+    NSError *loadError = nil;
     KRWModelLoadResult *result = [_transport loadModelData:model
-        operation:KRWModelOperationZero error:error];
-    if (!result) return [self fail:@"zero64 transport failure" code:25 error:error];
+        operation:KRWModelOperationZero error:&loadError];
+    if (!result) {
+        return [self failTransport:@"zero64" code:25
+                          underlying:loadError error:error];
+    }
     // The native H12 runtime graph is structurally complete, so the parser
     // returns a live program after processing the malicious PlanarMap pair.
     // Pin that completion shape as tightly as the legacy post-store reject:
@@ -323,10 +342,14 @@ static BOOL UsesH12Carrier(const KRWTarget *target) {
         return [self fail:@"write64_max model patch failed"
                          code:26 error:error];
     }
+    NSError *loadError = nil;
     KRWModelLoadResult *result = [_transport loadModelData:model
         operation:KRWModelOperationMaximum
-        error:error];
-    if (!result) return [self fail:@"write64_max transport failure" code:27 error:error];
+        error:&loadError];
+    if (!result) {
+        return [self failTransport:@"write64_max" code:27
+                          underlying:loadError error:error];
+    }
     BOOL redirectCompleted = _target.zeroMapCount == 2 &&
         !result.exceptionRaised && result.loaded && result.programHandle != 0 &&
         result.numInputs == 7 && result.numOutputs == 1;
@@ -796,13 +819,15 @@ static BOOL UsesH12Carrier(const KRWTarget *target) {
                          code:29 error:error];
     }
 
+    NSError *loadError = nil;
     KRWModelLoadResult *result = [_transport loadModelData:model
-        operation:KRWModelOperationExactWrite error:error];
+        operation:KRWModelOperationExactWrite error:&loadError];
     if (!result ||
         ![self expectedFailResult:result op:@"write64_exact" error:error]) {
         _exactScratchReady = NO;
-        if (!result && error && !*error) {
-            [self fail:@"write64_exact transport failure" code:29 error:error];
+        if (!result) {
+            return [self failTransport:@"write64_exact" code:29
+                              underlying:loadError error:error];
         }
         return NO;
     }
