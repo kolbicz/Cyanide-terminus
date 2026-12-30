@@ -712,7 +712,9 @@ NSString * const kSettingsSBToolsWithTweaks = @"SBToolsApplyWithTweaks";
 NSString * const kSettingsSnowBoardLiteSelectedThemeID = @"SnowBoardLiteSelectedThemeID";
 
 NSString * const kSettingsLiveWPEnabled = @"LiveWPEnabled";
-NSString * const kSettingsLiveWPVideoPath = @"LiveWPVideoPath";
+NSString * const kSettingsLiveWPVideoPath = @"LiveWPVideoPath";          // Home Screen
+NSString * const kSettingsLiveWPLockVideoPath = @"LiveWPLockVideoPath";  // Lock Screen
+NSString * const kSettingsLiveWPSharedVideo = @"LiveWPSharedVideo";      // same video on both
 
 NSString * const kSettingsQuickLoaderEnabled = @"QuickLoaderEnabled";
 
@@ -4422,9 +4424,8 @@ static NSString *settings_nsbar_position_name(NSInteger position)
     return @"Top Left";
 }
 
-static NSString *settings_livewp_video_detail(void)
+static NSString *settings_livewp_detail_for_path(NSString *path)
 {
-    NSString *path = livewp_absolute_path();
     if (path.length == 0) return @"No video selected.";
     NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
     if (attrs) {
@@ -4435,6 +4436,16 @@ static NSString *settings_livewp_video_detail(void)
         return [NSString stringWithFormat:@"%@ (%@)", path.lastPathComponent, [fmt stringFromByteCount:(long long)bytes]];
     }
     return [NSString stringWithFormat:@"%@ (missing)", path.lastPathComponent ?: path];
+}
+
+static NSString *settings_livewp_video_detail(void)
+{
+    return settings_livewp_detail_for_path(livewp_absolute_path());
+}
+
+static NSString *settings_livewp_lock_video_detail(void)
+{
+    return settings_livewp_detail_for_path(livewp_lock_absolute_path());
 }
 
 static NiceBarLiteConfig settings_nicebar_config_from_defaults(NSUserDefaults *d)
@@ -10213,7 +10224,8 @@ static void settings_schedule_live_apply_for_key(NSString *key)
         return;
     }
 
-    if ([key isEqualToString:kSettingsLiveWPVideoPath]) {
+    if ([key isEqualToString:kSettingsLiveWPVideoPath] ||
+        [key isEqualToString:kSettingsLiveWPLockVideoPath]) {
         settings_notify_package_queue_changed_async();
         return;
     }
@@ -10644,6 +10656,11 @@ void settings_register_defaults(void)
 
         kSettingsLiveWPEnabled: @NO,
         kSettingsLiveWPVideoPath: @"",
+        kSettingsLiveWPLockVideoPath: @"",
+        // Default to one video on both screens: preserves the pre-existing
+        // behaviour (a single LiveWPVideoPath shown on Home and Lock) for
+        // installs that already had LiveWP set up. Separate videos are opt-in.
+        kSettingsLiveWPSharedVideo: @YES,
 
         kSettingsAppSwitcherGridEnabled: @NO,
         kSettingsFloatingDockEnabled: @NO,
@@ -12425,6 +12442,10 @@ static NSString *settings_pretty_date_for_iso(NSString *iso)
 // Set by returnToInstaller; consumed in viewDidDisappear. See both.
 @property (nonatomic, assign) BOOL unwindSettingsStackWhenHidden;
 @property (nonatomic, copy)   NSString *pendingPasscodeDigit;
+// Which LiveWP screen the active video picker is choosing for: YES = Lock
+// Screen (kSettingsLiveWPLockVideoPath), NO = Home Screen. Set before a
+// picker is shown and read when the pick completes.
+@property (nonatomic, assign) BOOL liveWPPickingLock;
 - (void)handlePasscodeBackupImport:(NSArray<NSURL *> *)urls;
 - (void)handlePasscodeBackupRowLongPress:(UILongPressGestureRecognizer *)recognizer;
 - (void)presentPasscodeBackupDeletion;
@@ -16034,9 +16055,12 @@ BOOL settings_root_remove_xattr(NSString *path, const char *name, NSString **err
 
 + (BOOL)liveWPHasSelectedVideo
 {
-    NSString *path = livewp_absolute_path();
-    if (path.length == 0) return NO;
-    return [[NSFileManager defaultManager] fileExistsAtPath:path];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *home = livewp_absolute_path();
+    if (home.length > 0 && [fm fileExistsAtPath:home]) return YES;
+    NSString *lock = livewp_lock_absolute_path();
+    if (lock.length > 0 && [fm fileExistsAtPath:lock]) return YES;
+    return NO;
 }
 
 - (NSArray<NSDictionary *> *)quickLoaderRows {
@@ -17885,20 +17909,65 @@ static const NSInteger kPasscodePreviewRow = 1;
 
 - (NSArray<NSDictionary *> *)liveWPRows
 {
-    NSMutableArray<NSDictionary *> *rows = [NSMutableArray arrayWithArray:@[
-        @{ @"kind": @"info",
-           @"title": @"Selected Video",
-           @"subtitle": settings_livewp_video_detail() },
-        @{ @"kind": @"button",
-           @"title": @"Choose Video…",
-           @"action": @"livewp-select-video" },
-    ]];
-    if ([[NSUserDefaults standardUserDefaults] stringForKey:kSettingsLiveWPVideoPath].length > 0) {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    BOOL shared = [d boolForKey:kSettingsLiveWPSharedVideo];
+    NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
+
+    // Mode: one video on both screens, or a separate video per screen.
+    [rows addObject:@{ @"kind": @"info",
+                       @"title": @"Mode",
+                       @"subtitle": shared ? @"Same video on Home + Lock"
+                                           : @"Separate video per screen" }];
+    [rows addObject:@{ @"kind": @"button",
+                       @"title": shared ? @"Use separate videos"
+                                        : @"Use one video on both screens",
+                       @"action": @"livewp-toggle-mode" }];
+
+    if (shared) {
+        // One shared video (kept in the Home slot) drives both screens.
+        [rows addObject:@{ @"kind": @"info",
+                           @"title": @"Wallpaper Video (Home + Lock)",
+                           @"subtitle": settings_livewp_video_detail() }];
         [rows addObject:@{ @"kind": @"button",
-                           @"title": @"Clear Selected Video",
+                           @"title": @"Choose Video…",
+                           @"action": @"livewp-select-video" }];
+        if ([d stringForKey:kSettingsLiveWPVideoPath].length > 0) {
+            [rows addObject:@{ @"kind": @"button",
+                               @"title": @"Clear Video",
+                               @"action": @"livewp-clear",
+                               @"destructive": @YES }];
+        }
+        return rows;
+    }
+
+    // Home Screen video (the screen with the dock / app icons).
+    [rows addObject:@{ @"kind": @"info",
+                       @"title": @"Home Screen Video",
+                       @"subtitle": settings_livewp_video_detail() }];
+    [rows addObject:@{ @"kind": @"button",
+                       @"title": @"Choose Home Video…",
+                       @"action": @"livewp-select-video" }];
+    if ([d stringForKey:kSettingsLiveWPVideoPath].length > 0) {
+        [rows addObject:@{ @"kind": @"button",
+                           @"title": @"Clear Home Video",
                            @"action": @"livewp-clear",
                            @"destructive": @YES }];
     }
+
+    // Lock Screen video (the passcode screen).
+    [rows addObject:@{ @"kind": @"info",
+                       @"title": @"Lock Screen Video",
+                       @"subtitle": settings_livewp_lock_video_detail() }];
+    [rows addObject:@{ @"kind": @"button",
+                       @"title": @"Choose Lock Video…",
+                       @"action": @"livewp-select-video-lock" }];
+    if ([d stringForKey:kSettingsLiveWPLockVideoPath].length > 0) {
+        [rows addObject:@{ @"kind": @"button",
+                           @"title": @"Clear Lock Video",
+                           @"action": @"livewp-clear-lock",
+                           @"destructive": @YES }];
+    }
+
     return rows;
 }
 
@@ -18153,7 +18222,14 @@ static const NSInteger kPasscodePreviewRow = 1;
         [out addObject:@{@"title": @"Saved originals",
                          @"value": [@(settings_passcode_theme_backup_count()) stringValue]}];
     } else if (section == SectionLiveWP) {
-        [out addObject:@{@"title": @"Video", @"value": settings_livewp_video_detail()}];
+        if ([d boolForKey:kSettingsLiveWPSharedVideo]) {
+            [out addObject:@{@"title": @"Mode",  @"value": @"Both (same video)"}];
+            [out addObject:@{@"title": @"Video", @"value": settings_livewp_video_detail()}];
+        } else {
+            [out addObject:@{@"title": @"Mode", @"value": @"Separate"}];
+            [out addObject:@{@"title": @"Home", @"value": settings_livewp_video_detail()}];
+            [out addObject:@{@"title": @"Lock", @"value": settings_livewp_lock_video_detail()}];
+        }
     } else if (section == SectionLocationSim) {
         [out addObject:@{@"title": @"Target", @"value": settings_location_sim_target_summary(d)}];
     } else if (section == SectionGravityLite) {
@@ -18703,7 +18779,7 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
         return CyanideLocalized(@"SnowBoard/IconBundles importer ported from d1y/cyanide-ios. Folder imports are copied into Cyanide's Documents/SnowBoardLite library and applied through the existing icon replacement pipeline.\n\nThe import copies theme assets into Cyanide's local storage so the original theme in Files is not changed.\n\nCompatibility: SnowBoard Lite keeps live icon repair active and reuses the SpringBoard RemoteCall channel between repair ticks. Re-run it after a respring if icons reset.");
     }
     if (s == SectionLiveWP) {
-        return CyanideLocalized(@"Video wallpaper ported from d1y/cyanide-ios. Select an MP4, MOV, or M4V; Cyanide copies it into Documents/LiveWP and plays it in SpringBoard while the RemoteCall session stays alive.");
+        return CyanideLocalized(@"Video wallpaper ported from d1y/cyanide-ios. Pick a separate MP4, MOV, or M4V for the Home Screen and for the Lock Screen; Cyanide copies each into Documents/LiveWP and plays it in SpringBoard while the RemoteCall session stays alive. A screen with no video selected keeps its normal wallpaper, and only screens with a video run a player.\n\nMode: \"Use one video on both screens\" plays a single video on Home and Lock through one shared player (one decode), the lightest option; \"Separate\" lets each screen have its own video.");
     }
     if (s == SectionPasscodeTheme) {
         return CyanideLocalized(@"Replaces the Lock Screen keypad artwork with a style you import here. Every write is verified, and each keypad original is saved before the first change so Restore Original Digits can put the stock art back. Run the chain at least once first so kernel access is active. Lock and unlock (or respring) to see the change; touch and hold Import Originals to erase the saved originals. Reinstalling Cyanide also deletes them, so export them first.\n\nCredits: ruter and neonmodder123 (Lara), leonardob8777-bit (Eagle), Cyanide port by FleetingDreamso.");
@@ -19678,9 +19754,12 @@ static NSString *settings_bundle_row_unavailable(NSDictionary *row)
     });
 }
 
-- (void)presentLiveWPVideoPicker
+- (void)presentLiveWPVideoPickerForLock:(BOOL)lock
 {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Choose Video"
+    // Remember which screen this pick is for; read when the picker completes.
+    self.liveWPPickingLock = lock;
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:
+                                    (lock ? @"Choose Lock Screen Video" : @"Choose Home Screen Video")
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Photos"
@@ -19778,10 +19857,13 @@ static NSString *settings_bundle_row_unavailable(NSDictionary *row)
     }
 
     NSString *relative = [@"LiveWP" stringByAppendingPathComponent:fileName];
+    NSString *destKey = self.liveWPPickingLock ? kSettingsLiveWPLockVideoPath
+                                               : kSettingsLiveWPVideoPath;
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    [d setObject:relative forKey:kSettingsLiveWPVideoPath];
+    [d setObject:relative forKey:destKey];
     [d synchronize];
-    log_user("[LIVEWP] Selected video: %s\n", fileName.UTF8String);
+    log_user("[LIVEWP] Selected %s video: %s\n",
+             self.liveWPPickingLock ? "lock" : "home", fileName.UTF8String);
     return YES;
 }
 
@@ -20741,15 +20823,33 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
     [self reloadSectionOrAll:SectionSnowBoardLite];
 }
 
-- (void)clearLiveWPVideo
+- (void)toggleLiveWPSharedMode
 {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    [d setObject:@"" forKey:kSettingsLiveWPVideoPath];
-    if ([d boolForKey:kSettingsLiveWPEnabled]) {
+    BOOL shared = ![d boolForKey:kSettingsLiveWPSharedVideo];
+    [d setBool:shared forKey:kSettingsLiveWPSharedVideo];
+    [d synchronize];
+    // Re-applies with the new mode when LiveWP is running (one shared player vs
+    // one player per screen); a no-op when it is off.
+    settings_schedule_live_apply_for_key(kSettingsLiveWPEnabled);
+    [self reloadSectionOrAll:SectionLiveWP];
+}
+
+- (void)clearLiveWPVideoForLock:(BOOL)lock
+{
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setObject:@"" forKey:(lock ? kSettingsLiveWPLockVideoPath : kSettingsLiveWPVideoPath)];
+
+    // Only turn the whole tweak off once neither screen has a video left.
+    BOOL anyLeft = [d stringForKey:kSettingsLiveWPVideoPath].length > 0 ||
+                   [d stringForKey:kSettingsLiveWPLockVideoPath].length > 0;
+    if (!anyLeft && [d boolForKey:kSettingsLiveWPEnabled]) {
         [d setBool:NO forKey:kSettingsLiveWPEnabled];
         g_livewp_live_stop_requested = 1;
     }
     [d synchronize];
+    // Re-applies when still enabled (drops the cleared screen's player, keeps
+    // the other), or tears everything down when disabled above.
     settings_schedule_live_apply_for_key(kSettingsLiveWPEnabled);
     [self reloadSectionOrAll:SectionLiveWP];
 }
@@ -23536,10 +23636,16 @@ void cyanide_present_contact(UIViewController *host)
         NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
         if (![row[@"kind"] isEqualToString:@"button"]) return;
         NSString *action = row[@"action"];
-        if ([action isEqualToString:@"livewp-select-video"]) {
-            [self presentLiveWPVideoPicker];
+        if ([action isEqualToString:@"livewp-toggle-mode"]) {
+            [self toggleLiveWPSharedMode];
+        } else if ([action isEqualToString:@"livewp-select-video"]) {
+            [self presentLiveWPVideoPickerForLock:NO];
+        } else if ([action isEqualToString:@"livewp-select-video-lock"]) {
+            [self presentLiveWPVideoPickerForLock:YES];
         } else if ([action isEqualToString:@"livewp-clear"]) {
-            [self clearLiveWPVideo];
+            [self clearLiveWPVideoForLock:NO];
+        } else if ([action isEqualToString:@"livewp-clear-lock"]) {
+            [self clearLiveWPVideoForLock:YES];
         }
         return;
     }

@@ -1,0 +1,46 @@
+# Codemagic CI config for Cyanide Terminus.
+#
+# Builds the unsigned, sideload-ready IPA on a macOS machine with Xcode, the
+# same way a release does (./build.sh = Release, arm64e, code signing off).
+# The IPA ships unsigned on purpose: AltStore / TrollStore / Sideloadly sign
+# it themselves.
+#
+# How to use:
+#   1. Sign in at https://codemagic.io and add this repository.
+#   2. Codemagic auto-detects this file. Pick the "cyanide-unsigned" workflow
+#      and start a build (or push to the branch named under triggering below).
+#   3. Download build/Cyanide-<version>.ipa from the build artifacts.
+
+workflows:
+  cyanide-unsigned:
+    name: Cyanide Terminus (unsigned IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        # Match the Release wrapper's defaults; override here if ever needed.
+        SCHEME: Cyanide
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: "livewp-separate-home-lock"
+          include: true
+        - pattern: "main"
+          include: true
+    scripts:
+      - name: Show toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 --version
+      - name: Build unsigned IPA (Release / arm64e)
+        script: |
+          set -euo pipefail
+          ./build.sh
+      - name: List artifacts
+        script: |
+          ls -lh build/*.ipa
+    artifacts:
+      - build/*.ipa

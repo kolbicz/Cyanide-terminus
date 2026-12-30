@@ -183,7 +183,9 @@ extern NSString * const kSettingsSnowBoardLiteEnabled;
 extern NSString * const kSettingsSnowBoardLiteSelectedThemeID;
 
 extern NSString * const kSettingsLiveWPEnabled;
-extern NSString * const kSettingsLiveWPVideoPath;
+extern NSString * const kSettingsLiveWPVideoPath;      // Home Screen video
+extern NSString * const kSettingsLiveWPLockVideoPath;  // Lock Screen video
+extern NSString * const kSettingsLiveWPSharedVideo;    // BOOL: same video on both screens
 
 extern NSString * const kSettingsQuickLoaderEnabled;
 
