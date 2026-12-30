@@ -13,11 +13,13 @@
 bool sbcustomizer_apply(int dockIcons, int hsCols, int hsRows,
                         int landscapeCols, int landscapeRows, bool hideLabels,
                         bool arrangePages, int firstPageIcons, int otherPageIcons,
-                        bool autoDockApp, const char *dockAppBundleID);
+                        bool autoDockApp, const char *dockAppBundleID,
+                        bool rememberLayout);
 bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
                                    int landscapeCols, int landscapeRows, bool hideLabels,
                                    bool arrangePages, int firstPageIcons, int otherPageIcons,
-                                   bool autoDockApp, const char *dockAppBundleID);
+                                   bool autoDockApp, const char *dockAppBundleID,
+                                   bool rememberLayout);
 
 // Hide home-screen icon labels per SBIconView (setLabelHidden:+_updateLabel).
 // iOS 17 has no config-level label toggle, so this is applied as the last
@@ -56,5 +58,9 @@ int sbcustomizer_swizzle_labels_shown(void);
 uint64_t sbcustomizer_current_page_token(void);
 // The dock's SBIconListView, or 0.
 uint64_t sbcustomizer_dock_list_view(void);
+
+// Drops the saved Home Screen + Dock layout snapshot (used by Reset to
+// Defaults). The next successful SBCustomizer apply saves a fresh one.
+void sbcustomizer_clear_layout_snapshot(void);
 
 #endif

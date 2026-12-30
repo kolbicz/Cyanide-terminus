@@ -482,6 +482,7 @@ NSString * const kSettingsSBCFirstPageIcons = @"SBCFirstPageIcons";
 NSString * const kSettingsSBCOtherPageIcons = @"SBCOtherPageIcons";
 NSString * const kSettingsSBCAutoDockApp = @"SBCAutoDockApp";
 NSString * const kSettingsSBCDockAppBundleID = @"SBCDockAppBundleID";
+NSString * const kSettingsSBCRememberLayout = @"SBCRememberLayout";
 
 NSString * const kSettingsPowercuffEnabled = @"PowercuffEnabled";
 NSString * const kSettingsCarPlayWithoutSiriEnabled = @"CarPlayWithoutSiriEnabled";
@@ -1494,6 +1495,7 @@ static const NSInteger kSBCDefaultFirstPageIcons = 20;
 static const NSInteger kSBCDefaultOtherPageIcons = 25;
 static const BOOL kSBCDefaultAutoDockApp = YES;
 static NSString * const kSBCDefaultDockAppBundleID = @"com.fouadraheb.watusi";
+static const BOOL kSBCDefaultRememberLayout = YES;
 // Conservative seed values for the NanoRegistry editor. These represent the
 // current "newer watch" baseline without changing the legacy-watch gates.
 static const NSInteger kNanoDefaultMaxPairing       = 25;
@@ -4419,7 +4421,8 @@ static bool settings_apply_sbc_from_defaults_locked(NSUserDefaults *d)
                                          (int)[d integerForKey:kSettingsSBCFirstPageIcons],
                                          (int)[d integerForKey:kSettingsSBCOtherPageIcons],
                                          [d boolForKey:kSettingsSBCAutoDockApp],
-                                         [d stringForKey:kSettingsSBCDockAppBundleID].UTF8String);
+                                         [d stringForKey:kSettingsSBCDockAppBundleID].UTF8String,
+                                         [d boolForKey:kSettingsSBCRememberLayout]);
 }
 
 static NSString *settings_nicebar_key(NSString *prefix, NSInteger slot)
@@ -5888,6 +5891,8 @@ static void settings_reset_sbc_defaults(void)
     [d setInteger:kSBCDefaultOtherPageIcons forKey:kSettingsSBCOtherPageIcons];
     [d setBool:kSBCDefaultAutoDockApp forKey:kSettingsSBCAutoDockApp];
     [d setObject:kSBCDefaultDockAppBundleID forKey:kSettingsSBCDockAppBundleID];
+    [d setBool:kSBCDefaultRememberLayout forKey:kSettingsSBCRememberLayout];
+    sbcustomizer_clear_layout_snapshot();
     [d synchronize];
 
     printf("[SETTINGS] SBC reset defaults dock=%ld hs=%ldx%ld hideLabels=%d rcReady=%d\n",
@@ -9304,7 +9309,8 @@ static BOOL settings_key_is_sbc(NSString *key)
            [key isEqualToString:kSettingsSBCFirstPageIcons] ||
            [key isEqualToString:kSettingsSBCOtherPageIcons] ||
            [key isEqualToString:kSettingsSBCAutoDockApp] ||
-           [key isEqualToString:kSettingsSBCDockAppBundleID];
+           [key isEqualToString:kSettingsSBCDockAppBundleID] ||
+           [key isEqualToString:kSettingsSBCRememberLayout];
 }
 
 static BOOL settings_key_is_sbc_configuration(NSString *key)
@@ -9321,7 +9327,8 @@ static BOOL settings_key_is_sbc_configuration(NSString *key)
            [key isEqualToString:kSettingsSBCFirstPageIcons] ||
            [key isEqualToString:kSettingsSBCOtherPageIcons] ||
            [key isEqualToString:kSettingsSBCAutoDockApp] ||
-           [key isEqualToString:kSettingsSBCDockAppBundleID];
+           [key isEqualToString:kSettingsSBCDockAppBundleID] ||
+           [key isEqualToString:kSettingsSBCRememberLayout];
 }
 
 static void settings_note_package_configuration_changed(NSString *key)
@@ -10546,6 +10553,7 @@ void settings_register_defaults(void)
         kSettingsSBCOtherPageIcons: @(kSBCDefaultOtherPageIcons),
         kSettingsSBCAutoDockApp: @(kSBCDefaultAutoDockApp),
         kSettingsSBCDockAppBundleID: kSBCDefaultDockAppBundleID,
+        kSettingsSBCRememberLayout: @(kSBCDefaultRememberLayout),
 
         kSettingsPowercuffEnabled: @NO,
         kSettingsCarPlayWithoutSiriEnabled: @NO,
@@ -17251,6 +17259,8 @@ static NSUInteger settings_tab_index_for_title(UITabBarController *tab, NSString
         @{ @"kind": @"toggle",  @"key": kSettingsSBCArrangePages, @"title": @"Arrange icons by page" },
         @{ @"kind": @"stepper", @"key": kSettingsSBCFirstPageIcons, @"title": @"First page icons", @"min": @12, @"max": @49, @"default": @(kSBCDefaultFirstPageIcons) },
         @{ @"kind": @"stepper", @"key": kSettingsSBCOtherPageIcons, @"title": @"Other page icons", @"min": @12, @"max": @49, @"default": @(kSBCDefaultOtherPageIcons) },
+        @{ @"kind": @"toggle",  @"key": kSettingsSBCRememberLayout, @"title": @"Remember icon layout",
+           @"subtitle": @"Saves every Home Screen page and the Dock order, including the 5th Dock icon, after applying and puts them back on the next apply \u2014 even after a reboot." },
         @{ @"kind": @"button",  @"title": @"Reset to Defaults", @"action": @"sbc-reset" },
     ]];
     return rows;
@@ -18094,6 +18104,7 @@ static const NSInteger kPasscodePreviewRow = 1;
                                         (long)[d integerForKey:kSettingsSBCFirstPageIcons],
                                         (long)[d integerForKey:kSettingsSBCOtherPageIcons]]}];
         }
+        [out addObject:@{@"title": @"Remember layout", @"value": [d boolForKey:kSettingsSBCRememberLayout] ? @"On" : @"Off"}];
     } else if (section == SectionLayoutExtras) {
         [out addObject:@{@"title": @"Home extra L/R",   @"value": [NSString stringWithFormat:@"%ld/%ld",
                                                                     (long)[d integerForKey:kSettingsLayoutHomeExtraLeft],

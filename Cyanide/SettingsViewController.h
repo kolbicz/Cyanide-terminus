@@ -101,6 +101,7 @@ extern NSString * const kSettingsSBCFirstPageIcons;
 extern NSString * const kSettingsSBCOtherPageIcons;
 extern NSString * const kSettingsSBCAutoDockApp;
 extern NSString * const kSettingsSBCDockAppBundleID;
+extern NSString * const kSettingsSBCRememberLayout;
 
 extern NSString * const kSettingsPowercuffEnabled;
 extern NSString * const kSettingsCarPlayWithoutSiriEnabled;

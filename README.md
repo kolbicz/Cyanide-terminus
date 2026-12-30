@@ -75,7 +75,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 
 | Tweak | What it does |
 | --- | --- |
-| **SBCustomizer** | Custom dock, grid, app placement, and page counts |
+| **SBCustomizer** | Custom dock, grid, app placement, page counts, and optional Home Screen + Dock layout memory |
 | **Home Layout Extras** | Extra home/dock padding and per-icon scaling |
 
 ### SpringBoard

@@ -2637,10 +2637,722 @@ static bool arrange_homescreen_pages(uint64_t iconCtrl, int preferredCols,
     return changed > 0 && moved >= 0;
 }
 
+// ---- Full Home Screen + Dock layout snapshot -------------------------------
+//
+// SBCustomizer's grid and Dock size are only reapplied when Cyanide opens a
+// SpringBoard session. After a reboot iOS is back on its stock grid, which can
+// leave gaps or move icons and hides a fifth Dock slot. The page memory above
+// only returned overflow apps to their remembered page -- it did not restore
+// every position, folders/widgets, or the Dock. This snapshot stores the
+// ordered Home Screen pages and Dock in the app's defaults (apps by bundle ID,
+// non-app icons as empty placeholders) and restores them before the normal
+// arrange step on the next apply. Missing apps are skipped; icons added since
+// the snapshot are appended to the last page and handed to the normal arrange.
+
+static NSString *const kSBCLayoutSnapshotKey = @"SBCLayoutSnapshot";
+
+static NSString *sbc_snap_dock_bundle_string(const char *bundleID)
+{
+    if (!bundleID || !bundleID[0]) return @"";
+    NSString *s = [NSString stringWithUTF8String:bundleID];
+    return s ?: @"";
+}
+
+static bool sbc_snap_config_matches(NSDictionary *snapshot, int dockIcons, int cols,
+                                    int rows, int landscapeCols, int landscapeRows,
+                                    int firstPageIcons, int otherPageIcons,
+                                    bool arrangePages, bool autoDockApp,
+                                    const char *dockAppBundleID)
+{
+    if (![snapshot isKindOfClass:NSDictionary.class]) return false;
+    if ([snapshot[@"version"] integerValue] != 1) return false;
+    if ([snapshot[@"dockIcons"] integerValue] != dockIcons) return false;
+    if ([snapshot[@"cols"] integerValue] != cols) return false;
+    if ([snapshot[@"rows"] integerValue] != rows) return false;
+    if ([snapshot[@"landscapeCols"] integerValue] != landscapeCols) return false;
+    if ([snapshot[@"landscapeRows"] integerValue] != landscapeRows) return false;
+    if ([snapshot[@"firstPageIcons"] integerValue] != firstPageIcons) return false;
+    if ([snapshot[@"otherPageIcons"] integerValue] != otherPageIcons) return false;
+    if ([snapshot[@"arrangePages"] boolValue] != arrangePages) return false;
+    if ([snapshot[@"autoDockApp"] boolValue] != autoDockApp) return false;
+    if (autoDockApp) {
+        id stored = snapshot[@"dockAppBundleID"];
+        NSString *storedString = [stored isKindOfClass:NSString.class] ? stored : @"";
+        if (![storedString isEqualToString:sbc_snap_dock_bundle_string(dockAppBundleID)])
+            return false;
+    }
+    return true;
+}
+
+static bool capture_layout_snapshot(uint64_t iconCtrl, int dockIcons, int cols, int rows,
+                                    int landscapeCols, int landscapeRows,
+                                    int firstPageIcons, int otherPageIcons,
+                                    bool arrangePages, bool autoDockApp,
+                                    const char *dockAppBundleID)
+{
+    uint64_t mgr = try_msg0(iconCtrl, "iconManager");
+    uint64_t rootFolder = try_msg0(mgr, "rootFolderController");
+    if (!r_is_objc_ptr(rootFolder) ||
+        !r_responds(rootFolder, "iconListViewCount") ||
+        !r_responds(rootFolder, "iconListViewAtIndex:")) {
+        printf("[SBC:SNAPSHOT] capture failed: page list unavailable\n");
+        return false;
+    }
+    uint64_t count = r_msg2_main(rootFolder, "iconListViewCount", 0, 0, 0, 0);
+    if (!r_last_main_ok() || count == 0 || count > SBC_PAGE_VIEW_CACHE_MAX) {
+        printf("[SBC:SNAPSHOT] capture failed: page count invalid (%llu)\n",
+               (unsigned long long)count);
+        return false;
+    }
+    reset_page_view_cache(rootFolder);
+    NSMutableArray<NSArray<NSString *> *> *pages =
+        [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+    NSUInteger totalApps = 0, totalOther = 0;
+    for (uint64_t page = 0; page < count; page++) {
+        uint64_t model = page_model_at(rootFolder, page);
+        uint64_t n = icon_array_count_transient(model);
+        if (n == UINT64_MAX || n > SBC_SNAPSHOT_MAX_ICONS) {
+            printf("[SBC:SNAPSHOT] capture failed: page[%llu] icons unavailable\n", page);
+            return false;
+        }
+        NSMutableArray<NSString *> *tokens =
+            [NSMutableArray arrayWithCapacity:(NSUInteger)n];
+        for (uint64_t i = 0; i < n; i++) {
+            uint64_t icon = icon_at_index_transient(model, i);
+            if (!r_is_objc_ptr(icon)) {
+                printf("[SBC:SNAPSHOT] capture failed: page[%llu] icon[%llu] unavailable\n",
+                       page, i);
+                return false;
+            }
+            NSString *bundleID = icon_bundle_id(icon);
+            if (bundleID.length) {
+                totalApps++;
+                [tokens addObject:bundleID];
+            } else {
+                totalOther++;
+                [tokens addObject:@""];
+            }
+        }
+        [pages addObject:tokens];
+    }
+
+    uint64_t dockView = resolve_dock_list_view(mgr, iconCtrl);
+    uint64_t dockModel = list_view_model(dockView);
+    if (!r_is_objc_ptr(dockModel)) {
+        printf("[SBC:SNAPSHOT] capture failed: dock model unavailable\n");
+        return false;
+    }
+    uint64_t dockCount = icon_array_count_transient(dockModel);
+    if (dockCount == UINT64_MAX || dockCount > SBC_SNAPSHOT_MAX_ICONS) {
+        printf("[SBC:SNAPSHOT] capture failed: dock icons unavailable\n");
+        return false;
+    }
+    NSMutableArray<NSString *> *dock =
+        [NSMutableArray arrayWithCapacity:(NSUInteger)dockCount];
+    NSUInteger dockApps = 0, dockOther = 0;
+    for (uint64_t i = 0; i < dockCount; i++) {
+        uint64_t icon = icon_at_index_transient(dockModel, i);
+        if (!r_is_objc_ptr(icon)) {
+            printf("[SBC:SNAPSHOT] capture failed: dock icon[%llu] unavailable\n", i);
+            return false;
+        }
+        NSString *bundleID = icon_bundle_id(icon);
+        if (bundleID.length) {
+            dockApps++;
+            [dock addObject:bundleID];
+        } else {
+            dockOther++;
+            [dock addObject:@""];
+        }
+    }
+
+    NSDictionary *snapshot = @{
+        @"version": @1,
+        @"pages": pages,
+        @"dock": dock,
+        @"cols": @(cols),
+        @"rows": @(rows),
+        @"landscapeCols": @(landscapeCols),
+        @"landscapeRows": @(landscapeRows),
+        @"firstPageIcons": @(firstPageIcons),
+        @"otherPageIcons": @(otherPageIcons),
+        @"dockIcons": @(dockIcons),
+        @"arrangePages": @(arrangePages),
+        @"autoDockApp": @(autoDockApp),
+        @"dockAppBundleID": sbc_snap_dock_bundle_string(dockAppBundleID),
+        @"capturedAt": @([[NSDate date] timeIntervalSince1970]),
+    };
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setObject:snapshot forKey:kSBCLayoutSnapshotKey];
+    // Keep the older page memory in step too, so an arrange without the
+    // snapshot still sees the same pages.
+    [defaults setObject:pages forKey:kSBCRememberedPagesKey];
+    [defaults synchronize];
+    printf("[SBC:SNAPSHOT] saved pages=%llu (apps=%lu other=%lu) dock=%llu "
+           "(apps=%lu other=%lu) settings=%dx%d first=%d others=%d dockIcons=%d\n",
+           (unsigned long long)count, (unsigned long)totalApps, (unsigned long)totalOther,
+           (unsigned long long)dockCount, (unsigned long)dockApps, (unsigned long)dockOther,
+           cols, rows, firstPageIcons, otherPageIcons, dockIcons);
+    return true;
+}
+
+#define SBC_LAYOUT_MAX_CONTAINERS (SBC_PAGE_VIEW_CACHE_MAX + 1)
+
+typedef struct {
+    uint64_t iconCtrl;
+    uint64_t rootFolder;
+    int pageCount;
+    int dockIndex;
+    int containerCount;
+    int dockIcons;
+} SBCLayoutCtx;
+
+// Containers 0..pageCount-1 are Home Screen pages; pageCount is the Dock.
+static uint64_t sbc_snap_container_model(SBCLayoutCtx *ctx, int container)
+{
+    if (!ctx) return 0;
+    if (container == ctx->dockIndex) {
+        uint64_t mgr = try_msg0(ctx->iconCtrl, "iconManager");
+        uint64_t dockView = resolve_dock_list_view(mgr, ctx->iconCtrl);
+        return list_view_model(dockView);
+    }
+    if (container < 0 || container >= ctx->pageCount) return 0;
+    return page_model_at(ctx->rootFolder, (uint64_t)container);
+}
+
+static uint64_t sbc_snap_wait_count(SBCLayoutCtx *ctx, int container, uint64_t expected)
+{
+    uint64_t count = UINT64_MAX;
+    for (int attempt = 0; attempt < 5; attempt++) {
+        count = icon_array_count_transient(sbc_snap_container_model(ctx, container));
+        if (count == expected) break;
+        usleep(5000);
+    }
+    return count;
+}
+
+static bool sbc_snap_remove(SBCLayoutCtx *ctx, int container, uint64_t index,
+                            uint64_t icon, uint64_t countBefore, const char *tag)
+{
+    uint64_t model = sbc_snap_container_model(ctx, container);
+    if (!r_is_objc_ptr(model) || !r_is_objc_ptr(icon) || countBefore == 0 ||
+        index >= countBefore) {
+        printf("[SBC:SNAPSHOT] %s: remove invalid state c=%d index=%llu count=%llu\n",
+               tag, container, (unsigned long long)index,
+               (unsigned long long)countBefore);
+        return false;
+    }
+    if (!model_can_remove(model)) {
+        printf("[SBC:SNAPSHOT] %s: remove unsupported c=%d\n", tag, container);
+        return false;
+    }
+    bool replyOK = remove_icon_from_model(model, index, icon);
+    uint64_t after = sbc_snap_wait_count(ctx, container, countBefore - 1);
+    if (after == countBefore - 1) return true;
+    if (after == countBefore) {
+        printf("[SBC:SNAPSHOT] %s: removal %s (c=%d count=%llu)\n", tag,
+               replyOK ? "did not change count" : "reply lost and did not run",
+               container, (unsigned long long)after);
+        return false;
+    }
+    printf("[SBC:SNAPSHOT] %s: removal outcome unreadable c=%d %llu -> %llu\n",
+           tag, container, (unsigned long long)countBefore, (unsigned long long)after);
+    return false;
+}
+
+static bool sbc_snap_insert(SBCLayoutCtx *ctx, int container, uint64_t index,
+                            uint64_t icon, uint64_t countBefore, const char *tag)
+{
+    uint64_t model = sbc_snap_container_model(ctx, container);
+    if (!r_is_objc_ptr(model) || !r_is_objc_ptr(icon) || index > countBefore) {
+        printf("[SBC:SNAPSHOT] %s: insert invalid state c=%d index=%llu count=%llu\n",
+               tag, container, (unsigned long long)index,
+               (unsigned long long)countBefore);
+        return false;
+    }
+    if (!model_can_insert(model)) {
+        printf("[SBC:SNAPSHOT] %s: insert unsupported c=%d\n", tag, container);
+        return false;
+    }
+    bool replyOK = insert_icon_into_model(model, index, icon);
+    uint64_t after = sbc_snap_wait_count(ctx, container, countBefore + 1);
+    if (after == countBefore + 1) return true;
+    if (after == countBefore) {
+        // We only insert into a slot freed just before; still verify the icon
+        // did not land before telling the caller to restore it, so an insert
+        // whose count reply was lost can never be duplicated.
+        int contains = model_contains_icon(sbc_snap_container_model(ctx, container), icon);
+        if (contains == 1) {
+            printf("[SBC:SNAPSHOT] %s: icon landed but c=%d count stayed %llu\n",
+                   tag, container, (unsigned long long)after);
+            return true;
+        }
+        if (replyOK || contains == 0) {
+            printf("[SBC:SNAPSHOT] %s: insertion did not run c=%d count=%llu\n",
+                   tag, container, (unsigned long long)after);
+            return false;
+        }
+    }
+    printf("[SBC:SNAPSHOT] %s: insertion outcome unreadable c=%d %llu -> %llu\n",
+           tag, container, (unsigned long long)countBefore, (unsigned long long)after);
+    return false;
+}
+
+static NSString *sbc_snap_icon_key(uint64_t icon)
+{
+    if (!r_is_objc_ptr(icon)) return nil;
+    NSString *bundleID = icon_bundle_id(icon);
+    if (bundleID.length) return bundleID;
+    return [NSString stringWithFormat:@"\x01nonapp:%llx", (unsigned long long)icon];
+}
+
+static BOOL sbc_snap_key_is_nonapp(NSString *key)
+{
+    return [key isKindOfClass:NSString.class] && [key hasPrefix:@"\x01"];
+}
+
+// Effective icon capacity of a list model: its grid cells, or a larger
+// maximumIconCount the arrange's capacity step confirmed (if supported).
+static uint64_t sbc_snap_model_capacity(uint64_t model)
+{
+    uint64_t cells = model_grid_cells(model, NULL);
+    uint64_t maxCount = 0;
+    const char *getters[] = {
+        "maximumIconCount",
+        "maxIconCount",
+        "maximumNumberOfIcons",
+        NULL,
+    };
+    for (int i = 0; getters[i]; i++) {
+        if (!r_is_objc_ptr(model) || !r_responds(model, getters[i])) continue;
+        uint64_t v = r_msg2(model, getters[i], 0, 0, 0, 0);
+        if (r_last_call_ok() && v > 0 && v < 100000) {
+            maxCount = v;
+            break;
+        }
+    }
+    if (cells == UINT64_MAX) return maxCount ? maxCount : UINT64_MAX;
+    return maxCount > cells ? maxCount : cells;
+}
+
+static NSString *sbc_snap_map_token(NSString *token, NSSet<NSString *> *live,
+                                    NSMutableSet<NSString *> *assigned,
+                                    NSArray<NSString *> *nonApps, NSUInteger *nonAppCursor,
+                                    NSUInteger *missingApps, NSUInteger *missingNonApps,
+                                    NSUInteger *duplicateTokens)
+{
+    if ([token length] == 0) {
+        while (*nonAppCursor < nonApps.count) {
+            NSString *key = nonApps[*nonAppCursor];
+            (*nonAppCursor)++;
+            if (![assigned containsObject:key]) {
+                [assigned addObject:key];
+                return key;
+            }
+        }
+        (*missingNonApps)++;
+        return nil;
+    }
+    if ([live containsObject:token] && ![assigned containsObject:token]) {
+        [assigned addObject:token];
+        return token;
+    }
+    if ([live containsObject:token]) (*duplicateTokens)++;
+    else (*missingApps)++;
+    return nil;
+}
+
+static void restore_layout_snapshot(uint64_t iconCtrl, int dockIcons, int cols, int rows,
+                                    int landscapeCols, int landscapeRows,
+                                    int firstPageIcons, int otherPageIcons,
+                                    bool arrangePages, bool autoDockApp,
+                                    const char *dockAppBundleID)
+{
+    NSDictionary *snapshot =
+        [NSUserDefaults.standardUserDefaults dictionaryForKey:kSBCLayoutSnapshotKey];
+    if (![snapshot isKindOfClass:NSDictionary.class]) {
+        printf("[SBC:SNAPSHOT] no saved layout to restore\n");
+        return;
+    }
+    if (!sbc_snap_config_matches(snapshot, dockIcons, cols, rows,
+                                 landscapeCols, landscapeRows,
+                                 firstPageIcons, otherPageIcons, arrangePages,
+                                 autoDockApp, dockAppBundleID)) {
+        printf("[SBC:SNAPSHOT] saved layout was made with different SBC settings; restore skipped\n");
+        return;
+    }
+    // The grid patch just ran; let SpringBoard settle any rebuilt list views
+    // before their models are read and mutated.
+    usleep(100000);
+    id pagesObj = snapshot[@"pages"];
+    id dockObj = snapshot[@"dock"];
+    if (![pagesObj isKindOfClass:NSArray.class] || ![dockObj isKindOfClass:NSArray.class]) {
+        printf("[SBC:SNAPSHOT] restore skipped: malformed snapshot\n");
+        return;
+    }
+    uint64_t mgr = try_msg0(iconCtrl, "iconManager");
+    uint64_t rootFolder = try_msg0(mgr, "rootFolderController");
+    if (!r_is_objc_ptr(rootFolder) ||
+        !r_responds(rootFolder, "iconListViewCount") ||
+        !r_responds(rootFolder, "iconListViewAtIndex:")) {
+        printf("[SBC:SNAPSHOT] restore skipped: page list unavailable\n");
+        return;
+    }
+    uint64_t pageCount = r_msg2_main(rootFolder, "iconListViewCount", 0, 0, 0, 0);
+    if (!r_last_main_ok() || pageCount == 0 || pageCount > SBC_PAGE_VIEW_CACHE_MAX) {
+        printf("[SBC:SNAPSHOT] restore skipped: page count invalid (%llu)\n",
+               (unsigned long long)pageCount);
+        return;
+    }
+    NSUInteger snapPageCount = [pagesObj count];
+    if (snapPageCount == 0 || snapPageCount > pageCount) {
+        printf("[SBC:SNAPSHOT] restore skipped: snapshot has %lu page(s), device has %llu\n",
+               (unsigned long)snapPageCount, (unsigned long long)pageCount);
+        return;
+    }
+
+    SBCLayoutCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.iconCtrl = iconCtrl;
+    ctx.rootFolder = rootFolder;
+    ctx.pageCount = (int)pageCount;
+    ctx.dockIndex = (int)pageCount;
+    ctx.containerCount = (int)pageCount + 1;
+    ctx.dockIcons = dockIcons;
+    if (ctx.containerCount > SBC_LAYOUT_MAX_CONTAINERS) return;
+
+    reset_icon_mutation_caps();
+    reset_page_view_cache(rootFolder);
+
+    // Read every container from SpringBoard once; later mutations are tracked
+    // by key in these arrays and re-read live before each move.
+    NSMutableArray<NSMutableArray<NSString *> *> *keys =
+        [NSMutableArray arrayWithCapacity:(NSUInteger)ctx.containerCount];
+    int curCount[SBC_LAYOUT_MAX_CONTAINERS];
+    memset(curCount, 0, sizeof(curCount));
+    NSMutableSet<NSString *> *live = [NSMutableSet set];
+    uint64_t total = 0;
+    for (int c = 0; c < ctx.containerCount; c++) {
+        uint64_t model = sbc_snap_container_model(&ctx, c);
+        if (!r_is_objc_ptr(model)) {
+            printf("[SBC:SNAPSHOT] restore skipped: container %d model unavailable\n", c);
+            return;
+        }
+        uint64_t n = icon_array_count_transient(model);
+        if (n == UINT64_MAX || total + n > SBC_SNAPSHOT_MAX_ICONS) {
+            printf("[SBC:SNAPSHOT] restore skipped: container %d count unavailable (%llu)\n",
+                   c, (unsigned long long)n);
+            return;
+        }
+        NSMutableArray<NSString *> *arr =
+            [NSMutableArray arrayWithCapacity:(NSUInteger)n];
+        for (uint64_t i = 0; i < n; i++) {
+            uint64_t icon = icon_at_index_transient(model, i);
+            NSString *key = sbc_snap_icon_key(icon);
+            if (!key.length) {
+                printf("[SBC:SNAPSHOT] restore skipped: container %d icon %llu unreadable\n",
+                       c, (unsigned long long)i);
+                return;
+            }
+            if ([live containsObject:key]) {
+                printf("[SBC:SNAPSHOT] restore skipped: duplicate live icon key\n");
+                return;
+            }
+            [live addObject:key];
+            [arr addObject:key];
+        }
+        [keys addObject:arr];
+        curCount[c] = (int)n;
+        total += n;
+    }
+
+    // Snapshot placeholders for folders/widgets/web clips are matched to the
+    // live non-app icons in their current order. Apps match by bundle ID.
+    NSMutableArray<NSString *> *nonApps = [NSMutableArray array];
+    for (int c = 0; c < ctx.containerCount; c++) {
+        for (NSString *key in keys[c]) {
+            if (sbc_snap_key_is_nonapp(key)) [nonApps addObject:key];
+        }
+    }
+    NSMutableArray<NSMutableArray<NSString *> *> *targets =
+        [NSMutableArray arrayWithCapacity:(NSUInteger)ctx.containerCount];
+    for (int c = 0; c < ctx.containerCount; c++) [targets addObject:[NSMutableArray array]];
+    NSMutableSet<NSString *> *assigned = [NSMutableSet set];
+    NSUInteger nonAppCursor = 0, missingApps = 0, missingNonApps = 0, duplicateTokens = 0;
+    for (NSUInteger p = 0; p < snapPageCount; p++) {
+        id pageTokens = pagesObj[p];
+        if (![pageTokens isKindOfClass:NSArray.class]) {
+            printf("[SBC:SNAPSHOT] restore skipped: malformed page %lu\n", (unsigned long)p);
+            return;
+        }
+        NSMutableArray<NSString *> *target = targets[(int)p];
+        for (id token in (NSArray *)pageTokens) {
+            if (![token isKindOfClass:NSString.class]) continue;
+            NSString *key = sbc_snap_map_token(token, live, assigned, nonApps, &nonAppCursor,
+                                               &missingApps, &missingNonApps, &duplicateTokens);
+            if (key.length) [target addObject:key];
+        }
+    }
+    for (id token in (NSArray *)dockObj) {
+        if (![token isKindOfClass:NSString.class]) continue;
+        NSString *key = sbc_snap_map_token(token, live, assigned, nonApps, &nonAppCursor,
+                                           &missingApps, &missingNonApps, &duplicateTokens);
+        if (key.length) [targets[ctx.dockIndex] addObject:key];
+    }
+
+    // Everything that is not in the snapshot (newly installed apps, new
+    // folders, an extra Dock icon) goes after the snapshot on the last page.
+    NSMutableArray<NSString *> *extras = [NSMutableArray array];
+    for (int c = 0; c < ctx.containerCount; c++) {
+        for (NSString *key in keys[c]) {
+            if (![assigned containsObject:key]) [extras addObject:key];
+        }
+    }
+    int lastPage = ctx.pageCount - 1;
+    if (extras.count) [targets[lastPage] addObjectsFromArray:extras];
+
+    int targetCount[SBC_LAYOUT_MAX_CONTAINERS];
+    memset(targetCount, 0, sizeof(targetCount));
+    uint64_t targetTotal = 0;
+    for (int c = 0; c < ctx.containerCount; c++) {
+        targetCount[c] = (int)targets[c].count;
+        targetTotal += targets[c].count;
+    }
+    if (targetTotal != total) {
+        printf("[SBC:SNAPSHOT] restore skipped: icon total mismatch %llu != %llu\n",
+               (unsigned long long)targetTotal, (unsigned long long)total);
+        return;
+    }
+
+    // Check capacity for every container before changing anything; a full
+    // page drops its trailing icon on insert, so never insert without room.
+    for (int p = 0; p < ctx.pageCount; p++) {
+        uint64_t model = sbc_snap_container_model(&ctx, p);
+        uint64_t cells = sbc_snap_model_capacity(model);
+        if (cells == UINT64_MAX) {
+            printf("[SBC:SNAPSHOT] restore skipped: page[%d] grid unreadable\n", p);
+            return;
+        }
+        int need = targetCount[p];
+        if (need > (int)cells) {
+            if (p != lastPage) {
+                printf("[SBC:SNAPSHOT] restore skipped: page[%d] needs %d slots but has %llu\n",
+                       p, need, (unsigned long long)cells);
+                return;
+            }
+            if (!grow_model_grid_to_fit(model, (uint64_t)need, (uint64_t)p)) {
+                printf("[SBC:SNAPSHOT] restore skipped: cannot fit %d icons on last page\n", need);
+                return;
+            }
+            reset_page_view_cache(ctx.rootFolder);
+            model = sbc_snap_container_model(&ctx, p);
+            cells = sbc_snap_model_capacity(model);
+            if (cells == UINT64_MAX || need > (int)cells) {
+                printf("[SBC:SNAPSHOT] restore skipped: last page grid growth unverified\n");
+                return;
+            }
+        }
+    }
+    {
+        uint64_t dockModel = sbc_snap_container_model(&ctx, ctx.dockIndex);
+        uint64_t dockCells = sbc_snap_model_capacity(dockModel);
+        uint64_t dockCap = dockCells == UINT64_MAX ? (uint64_t)dockIcons : dockCells;
+        if (targetCount[ctx.dockIndex] > (int)dockCap) {
+            printf("[SBC:SNAPSHOT] restore skipped: dock needs %d slots, capacity %llu\n",
+                   targetCount[ctx.dockIndex], (unsigned long long)dockCap);
+            return;
+        }
+    }
+    for (int c = 0; c < ctx.containerCount; c++) {
+        uint64_t model = sbc_snap_container_model(&ctx, c);
+        if (!r_is_objc_ptr(model) || !model_can_remove(model) || !model_can_insert(model)) {
+            printf("[SBC:SNAPSHOT] restore skipped: container %d cannot move icons\n", c);
+            return;
+        }
+    }
+
+    // Phase 1: make each container's icon count equal its target count by
+    // moving surplus icons into containers that need more.
+    int moved = 0, swaps = 0;
+    for (;;) {
+        int src = -1, dst = -1;
+        for (int c = 0; c < ctx.containerCount; c++) {
+            if (curCount[c] > targetCount[c]) { src = c; break; }
+        }
+        if (src < 0) break;
+        for (int c = 0; c < ctx.containerCount; c++) {
+            if (curCount[c] < targetCount[c]) { dst = c; break; }
+        }
+        if (dst < 0) {
+            printf("[SBC:SNAPSHOT] restore failed: target counts mismatch\n");
+            return;
+        }
+        uint64_t srcIndex = (uint64_t)(curCount[src] - 1);
+        uint64_t icon = icon_at_index_transient(sbc_snap_container_model(&ctx, src), srcIndex);
+        if (!r_is_objc_ptr(icon)) {
+            printf("[SBC:SNAPSHOT] restore failed: moved icon unreadable\n");
+            return;
+        }
+        if (!sbc_snap_remove(&ctx, src, srcIndex, icon, (uint64_t)curCount[src], "count move"))
+            return;
+        if (!sbc_snap_insert(&ctx, dst, (uint64_t)curCount[dst], icon,
+                             (uint64_t)curCount[dst], "count move")) {
+            bool back = sbc_snap_insert(&ctx, src, srcIndex, icon,
+                                        (uint64_t)(curCount[src] - 1), "count move restore");
+            if (!back)
+                printf("[SBC:SNAPSHOT] restore: count move could not be undone; icon may be missing until respring\n");
+            return;
+        }
+        NSString *key = keys[src].lastObject;
+        [keys[src] removeLastObject];
+        [keys[dst] addObject:key ?: @""];
+        curCount[src]--;
+        curCount[dst]++;
+        moved++;
+        if (moved > SBC_SNAPSHOT_MAX_ICONS * 2) {
+            printf("[SBC:SNAPSHOT] restore stopped: runaway count rebalance\n");
+            return;
+        }
+    }
+
+    // Phase 2: every container now has the right number of icons. Selection
+    // sort the positions using in-page reorders and cross-container swaps.
+    // A swap removes both icons first, so neither insert can hit a full page.
+    NSMutableDictionary<NSString *, NSNumber *> *loc =
+        [NSMutableDictionary dictionaryWithCapacity:(NSUInteger)total];
+    for (int c = 0; c < ctx.containerCount; c++) {
+        for (NSUInteger i = 0; i < keys[c].count; i++) {
+            loc[keys[c][i]] = @((c << 16) | (int)i);
+        }
+    }
+    for (int c = 0; c < ctx.containerCount; c++) {
+        int n = targetCount[c];
+        if ((int)keys[c].count != n) {
+            printf("[SBC:SNAPSHOT] restore failed: count mismatch after rebalance c=%d %lu != %d\n",
+                   c, (unsigned long)keys[c].count, n);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            NSString *desired = targets[c][i];
+            NSNumber *locNum = loc[desired];
+            if (!locNum) {
+                printf("[SBC:SNAPSHOT] restore failed: desired icon missing from live map\n");
+                return;
+            }
+            int q = (int)(locNum.unsignedIntValue >> 16);
+            int j = (int)(locNum.unsignedIntValue & 0xffff);
+            if (q == c && j == i) continue;
+            if (q == c) {
+                if (j < i) {
+                    printf("[SBC:SNAPSHOT] restore failed: finalized slot out of order\n");
+                    return;
+                }
+                uint64_t icon = icon_at_index_transient(
+                    sbc_snap_container_model(&ctx, c), (uint64_t)j);
+                if (!r_is_objc_ptr(icon)) {
+                    printf("[SBC:SNAPSHOT] restore failed: reorder icon unreadable\n");
+                    return;
+                }
+                if (!sbc_snap_remove(&ctx, c, (uint64_t)j, icon,
+                                     (uint64_t)curCount[c], "page reorder"))
+                    return;
+                if (!sbc_snap_insert(&ctx, c, (uint64_t)i, icon,
+                                     (uint64_t)(curCount[c] - 1), "page reorder")) {
+                    bool back = sbc_snap_insert(&ctx, c, (uint64_t)j, icon,
+                                                (uint64_t)(curCount[c] - 1), "page reorder restore");
+                    if (!back)
+                        printf("[SBC:SNAPSHOT] restore: reorder could not be undone; icon may be missing until respring\n");
+                    return;
+                }
+                [keys[c] removeObjectAtIndex:(NSUInteger)j];
+                [keys[c] insertObject:desired atIndex:(NSUInteger)i];
+                for (int t = i; t <= j; t++) loc[keys[c][t]] = @((c << 16) | t);
+                swaps++;
+            } else {
+                NSString *occupant = keys[c][i];
+                uint64_t iconC = icon_at_index_transient(
+                    sbc_snap_container_model(&ctx, c), (uint64_t)i);
+                if (!r_is_objc_ptr(iconC)) {
+                    printf("[SBC:SNAPSHOT] restore failed: swap occupant unreadable\n");
+                    return;
+                }
+                if (!sbc_snap_remove(&ctx, c, (uint64_t)i, iconC,
+                                     (uint64_t)curCount[c], "swap remove"))
+                    return;
+                uint64_t iconD = icon_at_index_transient(
+                    sbc_snap_container_model(&ctx, q), (uint64_t)j);
+                NSString *actualD = sbc_snap_icon_key(iconD);
+                if (!r_is_objc_ptr(iconD) || ![actualD isEqualToString:desired]) {
+                    printf("[SBC:SNAPSHOT] swap: desired icon moved unexpectedly; restoring\n");
+                    sbc_snap_insert(&ctx, c, (uint64_t)i, iconC,
+                                    (uint64_t)(curCount[c] - 1), "swap restore");
+                    return;
+                }
+                if (!sbc_snap_remove(&ctx, q, (uint64_t)j, iconD,
+                                     (uint64_t)curCount[q], "swap remove")) {
+                    sbc_snap_insert(&ctx, c, (uint64_t)i, iconC,
+                                    (uint64_t)(curCount[c] - 1), "swap restore");
+                    return;
+                }
+                if (!sbc_snap_insert(&ctx, c, (uint64_t)i, iconD,
+                                     (uint64_t)(curCount[c] - 1), "swap insert")) {
+                    sbc_snap_insert(&ctx, q, (uint64_t)j, iconD,
+                                    (uint64_t)(curCount[q] - 1), "swap restore desired");
+                    sbc_snap_insert(&ctx, c, (uint64_t)i, iconC,
+                                    (uint64_t)(curCount[c] - 1), "swap restore occupant");
+                    return;
+                }
+                if (!sbc_snap_insert(&ctx, q, (uint64_t)j, iconC,
+                                     (uint64_t)(curCount[q] - 1), "swap insert")) {
+                    bool back = sbc_snap_insert(&ctx, q, (uint64_t)j, iconC,
+                                                (uint64_t)(curCount[q] - 1), "swap restore occupant");
+                    if (!back)
+                        printf("[SBC:SNAPSHOT] swap: occupant icon could not be placed back; it may be missing until respring\n");
+                    return;
+                }
+                [keys[c] replaceObjectAtIndex:(NSUInteger)i withObject:desired];
+                [keys[q] replaceObjectAtIndex:(NSUInteger)j withObject:occupant];
+                loc[desired] = @((c << 16) | i);
+                loc[occupant] = @((q << 16) | j);
+                swaps++;
+            }
+        }
+    }
+
+    if (moved || swaps) {
+        printf("[SBC:SNAPSHOT] restored pages=%llu dock=%d: moved=%d swaps=%d "
+               "missingApps=%lu missingOther=%lu duplicates=%lu extras=%lu\n",
+               (unsigned long long)pageCount, ctx.dockIndex, moved, swaps,
+               (unsigned long)missingApps, (unsigned long)missingNonApps,
+               (unsigned long)duplicateTokens, (unsigned long)extras.count);
+    } else {
+        printf("[SBC:SNAPSHOT] layout already matches saved snapshot (pages=%llu dock=%d)\n",
+               (unsigned long long)pageCount, ctx.dockIndex);
+    }
+
+    // Refresh the affected views after all reads/mutations are done.
+    uint64_t mgr2 = try_msg0(iconCtrl, "iconManager");
+    refresh_home_pages(mgr2);
+    uint64_t dockView = resolve_dock_list_view(mgr2, iconCtrl);
+    if (r_is_objc_ptr(dockView) && r_responds(dockView, "setNeedsLayout"))
+        r_perform_main(dockView, r_sel("setNeedsLayout"), 0, false);
+}
+
+void sbcustomizer_clear_layout_snapshot(void)
+{
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if ([d objectForKey:kSBCLayoutSnapshotKey]) {
+        [d removeObjectForKey:kSBCLayoutSnapshotKey];
+        [d synchronize];
+        printf("[SBC:SNAPSHOT] cleared remembered layout\n");
+    }
+}
+
 bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
                                    int landscapeCols, int landscapeRows, bool hideLabels,
                                    bool arrangePages, int firstPageIcons, int otherPageIcons,
-                                   bool autoDockApp, const char *dockAppBundleID)
+                                   bool autoDockApp, const char *dockAppBundleID,
+                                   bool rememberLayout)
 {
     // The shared Objective-C helper normally leaves 50 ms after every
     // message. Page redistribution can issue hundreds of synchronous
@@ -2663,10 +3375,10 @@ bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
     }
     firstPageIcons = clamp(firstPageIcons, 12, 49);
     otherPageIcons = clamp(otherPageIcons, 12, 49);
-    printf("[SBC] === entry === dock=%d hs=%dx%d hideLabels=%d arrange=%d first=%d others=%d autoDock=%d bundle=%s\n",
+    printf("[SBC] === entry === dock=%d hs=%dx%d hideLabels=%d arrange=%d first=%d others=%d autoDock=%d bundle=%s remember=%d\n",
            dockIcons, hsCols, hsRows, hideLabels,
            arrangePages, firstPageIcons, otherPageIcons, autoDockApp,
-           dockAppBundleID ?: "");
+           dockAppBundleID ?: "", rememberLayout);
 
     bool ok = false;
     do {
@@ -2686,6 +3398,18 @@ bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
                      autoDockApp ? " and Dock app" : "");
         }
         bool dockOK = isPad || patch_dock(iconCtrl, dockIcons);
+        bool gridOK = patch_homescreen_grid(iconCtrl, hsCols, hsRows,
+                                            landscapeCols, landscapeRows, hideLabels);
+        // Restore the previous full layout after the Dock/grid capacities are
+        // in place and before the Dock app / page arrange run. The restore is
+        // best-effort: if it is unavailable or partial, the normal arrange
+        // below still fills gaps and a fresh snapshot is saved after success.
+        if (rememberLayout) {
+            restore_layout_snapshot(iconCtrl, dockIcons, hsCols, hsRows,
+                                    landscapeCols, landscapeRows,
+                                    firstPageIcons, otherPageIcons, arrangePages,
+                                    autoDockApp, dockAppBundleID);
+        }
         bool dockAppOK = true;
         if (isPad) {
             // nothing to add it to
@@ -2694,8 +3418,6 @@ bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
         } else if (autoDockApp) {
             printf("[SBC:DOCKAPP] deferred until Dock capacity is above four\n");
         }
-        bool gridOK = patch_homescreen_grid(iconCtrl, hsCols, hsRows,
-                                            landscapeCols, landscapeRows, hideLabels);
         bool arrangeOK = true;
         if (arrangePages) {
             arrangeOK = arrange_homescreen_pages(
@@ -2711,6 +3433,21 @@ bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
         ok = dockOK && gridOK && arrangeOK && dockAppOK;
         if (!dockOK || !gridOK)
             printf("[SBC] layout not confirmed: dock=%d grid=%d\n", dockOK, gridOK);
+        if (ok) {
+            if (rememberLayout) {
+                capture_layout_snapshot(iconCtrl, dockIcons, hsCols, hsRows,
+                                        landscapeCols, landscapeRows,
+                                        firstPageIcons, otherPageIcons, arrangePages,
+                                        autoDockApp, dockAppBundleID);
+            } else {
+                NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+                if ([d objectForKey:kSBCLayoutSnapshotKey]) {
+                    [d removeObjectForKey:kSBCLayoutSnapshotKey];
+                    [d synchronize];
+                    printf("[SBC:SNAPSHOT] cleared because Remember layout is off\n");
+                }
+            }
+        }
     } while (0);
 
     r_settle_us(oldSettleUS);
@@ -2720,7 +3457,8 @@ bool sbcustomizer_apply_in_session(int dockIcons, int hsCols, int hsRows,
 bool sbcustomizer_apply(int dockIcons, int hsCols, int hsRows,
                         int landscapeCols, int landscapeRows, bool hideLabels,
                         bool arrangePages, int firstPageIcons, int otherPageIcons,
-                        bool autoDockApp, const char *dockAppBundleID)
+                        bool autoDockApp, const char *dockAppBundleID,
+                        bool rememberLayout)
 {
     if (init_remote_call("SpringBoard", false) != 0) {
         printf("[SBC] init_remote_call(SpringBoard) failed\n");
@@ -2730,7 +3468,7 @@ bool sbcustomizer_apply(int dockIcons, int hsCols, int hsRows,
     bool ok = sbcustomizer_apply_in_session(dockIcons, hsCols, hsRows,
                                             landscapeCols, landscapeRows, hideLabels,
                                             arrangePages, firstPageIcons, otherPageIcons,
-                                            autoDockApp, dockAppBundleID);
+                                            autoDockApp, dockAppBundleID, rememberLayout);
     destroy_remote_call();
     return ok;
 }
