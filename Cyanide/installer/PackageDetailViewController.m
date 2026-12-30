@@ -1072,8 +1072,16 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
             NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
             ps.lineSpacing = 4.0;
             ps.paragraphSpacing = 12.0;
+            // These two packages have exact full-description translations.
+            // Other package descriptions may contain text matching Cyanide's
+            // localization patterns and must keep their previous behavior.
+            NSString *description = self.package.longDescription ?: @"";
+            if ([self.package.identifier isEqualToString:@"com.elixss.camera-control-flashlight"] ||
+                [self.package.identifier isEqualToString:@"com.elixss.force120hz-24b156"]) {
+                description = CyanideLocalized(description);
+            }
             descLabel.attributedText = [[NSAttributedString alloc]
-                initWithString:self.package.longDescription ?: @""
+                initWithString:description
                     attributes:@{
                         NSFontAttributeName: descLabel.font,
                         NSForegroundColorAttributeName: descLabel.textColor,

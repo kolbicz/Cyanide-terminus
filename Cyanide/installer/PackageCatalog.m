@@ -7,6 +7,8 @@
 #import "../SettingsViewController.h"
 #import "../ios27_availability.h"
 #import "../tweaks/RepoTweaks.h"
+#import "../tweaks/camera_control_flashlight.h"
+#import "../tweaks/force120hz.h"
 #import "../tweaks/experimental_tweaks.h"
 
 @interface Package ()
@@ -128,6 +130,8 @@ static const NSInteger kSecSnowBoardLite    = SectionSnowBoardLite;
 static const NSInteger kSecLiveWP           = SectionLiveWP;
 static const NSInteger kSecLocationSim      = SectionLocationSim;
 static const NSInteger kSecAppSwitcherGrid  = SectionAppSwitcherGrid;
+static const NSInteger kSecCameraControlFlashlight = SectionCameraControlFlashlight;
+static const NSInteger kSecForce120Hz       = SectionForce120Hz;
 static const NSInteger kSecFloatingDock     = SectionFloatingDock;
 static const NSInteger kSecFastLockXLite    = SectionFastLockXLite;
 static const NSInteger kSecQuickLoader      = SectionQuickLoader;
@@ -359,6 +363,40 @@ static const NSInteger kSecCarrierAlias     = SectionCarrierAlias;
                                           isNew:NO];
         appSwitcherGrid.settingsSection = kSecAppSwitcherGrid;
         appSwitcherGrid.unstableWarning = @"Beta: patches SpringBoard runtime methods in memory. Respring restores stock, but unsupported builds may glitch the app switcher or crash SpringBoard. Re-run after any respring.";
+
+        Package *cameraControlFlashlight = [[Package alloc] initWithIdentifier:@"com.elixss.camera-control-flashlight"
+                                           name:@"Camera Control Flashlight"
+                               shortDescription:@"Single press flashlight; double click still opens your app"
+                                longDescription:@"Links Camera Control to SpringBoard's native flashlight toggle for this boot. A single press switches the flashlight on or off, including on the Lock Screen. If iOS is set to Double Click, Cyanide waits for the second click; the double click launches the app selected in iOS Settings and leaves the flashlight unchanged. No system file is changed.\n\nUse one Camera Control owner per boot: restart before applying, and do not activate Camera Torch or Samae's Camera Control link in that boot. The link disappears after a respring or reboot. This package ports the CameraTorch work by elixss into Cyanide's existing SpringBoard session."
+                                        version:version
+                                         author:@"elixss"
+                                       category:@"SpringBoard"
+                                     symbolName:@"flashlight.on.fill"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsCameraControlFlashlightEnabled
+                                          isNew:YES];
+        cameraControlFlashlight.settingsSection = kSecCameraControlFlashlight;
+        cameraControlFlashlight.unstableWarning = @"Only the exact iPhone 17 Pro Max / 24B156 layout is admitted in this first port. This Cyanide port has not been live-tested. Do not combine Camera Control owners in one boot; an unknown older observer could toggle twice.";
+        if (!camera_control_flashlight_supported_device()) {
+            cameraControlFlashlight.installDisabledReason = @"This first port is limited to iPhone18,2 / 24B156.";
+        }
+
+        Package *force120Hz = [[Package alloc] initWithIdentifier:@"com.elixss.force120hz-24b156"
+                                           name:@"Force 120 Hz (24B156)"
+                               shortDescription:@"Prefer 120 Hz for newly launched apps; optional Home Screen"
+                                longDescription:@"SpringBoard passes the QuartzCore CA_FORCE_120HZ launch option to newly launched apps, requesting 120 Hz while they animate. Apps-only is the default. In Settings you can also request 120 Hz for the Home Screen, although that can make app transitions less smooth. iOS still chooses the actual display rate. Always-On Display retains its low-refresh behavior. The SpringBoard-side change lasts until respring or reboot; no display preference file is written.\n\nPorted from SmoothEnabler by elixss. This 24B156 RAM-only route is distinct from the touch/VFD preference approach proposed in upstream PR #117."
+                                        version:version
+                                         author:@"elixss"
+                                       category:@"SpringBoard"
+                                     symbolName:@"display"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsElixssForce120HzEnabled
+                                          isNew:YES];
+        force120Hz.settingsSection = kSecForce120Hz;
+        force120Hz.unstableWarning = @"Only the exact iPhone18,2 / 24B156 target is admitted. This Cyanide port has not been live-tested. Apps launched before applying may need a restart. Home Screen mode can make transitions hitch; use Apps-only first.";
+        if (!force120hz_supported()) {
+            force120Hz.installDisabledReason = @"This first port is limited to iPhone18,2 / 24B156.";
+        }
 
         Package *floatingDock = [[Package alloc] initWithIdentifier:@"com.darksword.floatingdock"
                                            name:@"iPad Dock"
@@ -594,6 +632,8 @@ static const NSInteger kSecCarrierAlias     = SectionCarrierAlias;
             snowboardLite,
             liveWP,
             appSwitcherGrid,
+            cameraControlFlashlight,
+            force120Hz,
             floatingDock,
             lockedPreviews,
             carrierAlias,

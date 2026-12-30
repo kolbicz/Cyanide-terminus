@@ -59,6 +59,8 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | --- | --- |
 | **Axon Lite** | Group Notification Center requests by app |
 | **App Switcher Grid** | Grid-style app switcher |
+| **Camera Control Flashlight** | On `iPhone18,2/24B156`, single press toggles the native flashlight; iOS still opens its selected app on double click. Boot-scoped; use one Camera Control owner per boot. |
+| **Force 120 Hz (24B156)** | Requests 120 Hz for apps launched after applying on `iPhone18,2/24B156`; Home Screen is optional. iOS chooses the actual rate. The SpringBoard hook ends on respring/reboot, while apps launched with the option retain it until they exit. No display preference file is written. |
 | **iPad Dock** | iPad-style Dock with the App Library button |
 | **Locked App Previews** | Notification previews for apps locked with Face ID (iOS 18+) |
 | **CarPlay without Siri** | Lifts iOS 18's "To use CarPlay, enable Siri" lock-out while Siri stays off, per connection: Control Center button, Shortcuts action (for a "When CarPlay connects" automation), `cyanide://carplay` or Run |

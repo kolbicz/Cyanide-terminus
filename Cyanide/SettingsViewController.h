@@ -48,6 +48,8 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionAirDrop,
     SectionLiquidGlass,
     SectionCarrierAlias,
+    SectionCameraControlFlashlight,
+    SectionForce120Hz,
     SectionCount,
 };
 
@@ -146,6 +148,9 @@ extern NSString * const kSettingsNiceBarLiteEnabled;
 extern NSString * const kSettingsAxonLiteEnabled;
 
 extern NSString * const kSettingsAppSwitcherGridEnabled;
+extern NSString * const kSettingsCameraControlFlashlightEnabled;
+extern NSString * const kSettingsElixssForce120HzEnabled;
+extern NSString * const kSettingsElixssForce120HzIncludeSpringBoard;
 extern NSString * const kSettingsFloatingDockEnabled;
 extern NSString * const kSettingsLockedPreviewsEnabled;
 extern NSString * const kSettingsSwitcherAutoCloseEnabled;

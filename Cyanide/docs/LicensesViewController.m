@@ -56,6 +56,8 @@
         @{ @"name": @"Cyanide",         @"license": @"AGPL-3.0", @"files": @[ @"LICENSE" ] },
         @{ @"name": @"Terminus",        @"license": @"GPL-3.0",
            @"files": @[ @"NOTICE-Terminus.txt", @"PROVENANCE.txt", @"LICENSE-Terminus-GPL-3.0.txt" ] },
+        @{ @"name": @"CameraTorch + SmoothEnabler", @"license": @"GPL-3.0",
+           @"files": @[ @"NOTICE-CameraMotion.md", @"LICENSE-Terminus-GPL-3.0.txt" ] },
         @{ @"name": @"libgrabkernel2",  @"license": @"MIT",      @"files": @[ @"LICENSE-libgrabkernel2" ] },
         @{ @"name": @"partial",         @"license": @"MIT",      @"files": @[ @"LICENSE-partial" ] },
     ];

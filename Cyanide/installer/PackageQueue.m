@@ -101,6 +101,19 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
     return package.isQueuedForApply;
 }
 
+// These two one-shot SpringBoard hooks can survive an app relaunch after a
+// failed stop. Their enabled switch is already off, but the persisted applied
+// marker keeps removal pending until a later run verifies cleanup.
+static BOOL PackageNeedsCameraMotionUndo(Package *package)
+{
+    if (package.kind != PackageInstallKindToggle) return NO;
+    NSString *key = package.enabledKey;
+    if (![key isEqualToString:kSettingsCameraControlFlashlightEnabled] &&
+        ![key isEqualToString:kSettingsElixssForce120HzEnabled]) return NO;
+    return ![NSUserDefaults.standardUserDefaults boolForKey:key] &&
+           settings_tweak_is_applied(key);
+}
+
 @implementation PackageQueue
 
 + (instancetype)sharedQueue
@@ -181,16 +194,25 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
 
 - (NSArray<Package *> *)queuedUninstalls
 {
-    return [self.uninstalls copy];
+    NSMutableArray<Package *> *out = [self.uninstalls mutableCopy];
+    for (Package *package in [PackageCatalog allPackages]) {
+        if (!PackageNeedsCameraMotionUndo(package)) continue;
+        if ([self packageInArray:out matching:package] ||
+            [self packageInArray:self.installs matching:package]) continue;
+        [out addObject:package];
+    }
+    return out;
 }
 - (NSInteger)pendingCount                { return (NSInteger)(self.queuedInstalls.count + self.queuedUninstalls.count); }
 
 - (PackageQueueIntent)intentForPackage:(Package *)package
 {
     if (package.kind == PackageInstallKindDirectTool) return PackageQueueIntentNone;
-    if (!package.isInstalled && !PackageCanQueueInstall(package)) return PackageQueueIntentNone;
+    if (!package.isInstalled && !PackageCanQueueInstall(package) &&
+        !PackageNeedsCameraMotionUndo(package)) return PackageQueueIntentNone;
     if ([self packageInArray:self.installs matching:package])   return PackageQueueIntentInstall;
     if ([self packageInArray:self.uninstalls matching:package]) return PackageQueueIntentUninstall;
+    if (PackageNeedsCameraMotionUndo(package)) return PackageQueueIntentUninstall;
     if (package.isInstallDisabled) return PackageQueueIntentNone;
     if (PackageShouldAutoQueueForApply(package)) return PackageQueueIntentInstall;
     return PackageQueueIntentNone;
@@ -277,6 +299,17 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
 - (void)queueIntent:(PackageQueueIntent)intent forPackage:(Package *)package
 {
     if (![self canQueueIntent:intent forPackage:package reason:nil]) return;
+    if (intent == PackageQueueIntentUninstall && PackageNeedsCameraMotionUndo(package)) {
+        // removePackage: would cancel this automatic removal by switching the
+        // still-active tweak back on. Make the removal explicit instead.
+        Package *match = [self packageInArray:self.installs matching:package];
+        if (match) [self.installs removeObject:match];
+        if (![self packageInArray:self.uninstalls matching:package])
+            [self.uninstalls addObject:package];
+        [self notifyChange];
+        [self notifyEnqueue];
+        return;
+    }
     [self removePackage:package];
     if (intent == PackageQueueIntentInstall) {
         if (!PackageCanQueueInstall(package)) return;
@@ -291,9 +324,11 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
 - (void)removePackage:(Package *)package
 {
     BOOL hadExplicitIntent = NO;
+    BOOL keepActive = PackageNeedsCameraMotionUndo(package);
     Package *match = [self packageInArray:self.installs matching:package];
     if (match) {
         hadExplicitIntent = YES;
+        keepActive = NO;
         [self.installs removeObject:match];
     }
     match = [self packageInArray:self.uninstalls matching:package];
@@ -301,7 +336,11 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
         hadExplicitIntent = YES;
         [self.uninstalls removeObject:match];
     }
-    if (!hadExplicitIntent && PackageShouldAutoQueueForApply(package)) {
+    if (keepActive) {
+        // Cancelling removal means retaining the in-memory hook. Re-enable
+        // its switch so no automatic uninstall remains queued.
+        [package applyCommittedState:YES];
+    } else if (!hadExplicitIntent && PackageShouldAutoQueueForApply(package)) {
         [package applyCommittedState:NO];
     }
     [self notifyChange];

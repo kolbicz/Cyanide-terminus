@@ -61,6 +61,8 @@
 #import "tweaks/livewp.h"
 #import "tweaks/gravitylite.h"
 #import "tweaks/appswitchergrid.h"
+#import "tweaks/camera_control_flashlight.h"
+#import "tweaks/force120hz.h"
 #import "tweaks/floatingdock.h"
 #import "tweaks/locked_previews.h"
 #import "tweaks/switcher_autoclose.h"
@@ -626,6 +628,9 @@ static NSString * const kSettingsNiceBarLiteLayoutCenterX = @"NiceBarLiteLayoutC
 NSString * const kSettingsAxonLiteEnabled = @"AxonLiteEnabled";
 
 NSString * const kSettingsAppSwitcherGridEnabled = @"AppSwitcherGridEnabled";
+NSString * const kSettingsCameraControlFlashlightEnabled = @"CameraControlFlashlightEnabled";
+NSString * const kSettingsElixssForce120HzEnabled = @"ElixssForce120Hz24B156Enabled";
+NSString * const kSettingsElixssForce120HzIncludeSpringBoard = @"ElixssForce120Hz24B156IncludeSpringBoard";
 NSString * const kSettingsFloatingDockEnabled = @"FloatingDockEnabled";
 NSString * const kSettingsLockedPreviewsEnabled = @"LockedPreviewsEnabled";
 NSString * const kSettingsSwitcherAutoCloseEnabled = @"SwitcherAutoCloseEnabled";
@@ -1012,6 +1017,24 @@ static bool settings_stop_appswitchergrid_registered(BOOL springboardWillDie)
     return appswitchergrid_stop_in_session();
 }
 
+static bool settings_stop_camera_control_flashlight_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        camera_control_flashlight_forget_remote_state();
+        return false;
+    }
+    return camera_control_flashlight_stop_in_session();
+}
+
+static bool settings_stop_force120hz_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        force120hz_forget_remote_state();
+        return false;
+    }
+    return force120hz_stop_in_session();
+}
+
 static bool settings_stop_floatingdock_registered(BOOL springboardWillDie)
 {
     if (springboardWillDie) {
@@ -1170,6 +1193,8 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsAxonLiteEnabled, "Axon Lite", settings_request_axonlite_stop, settings_stop_axonlite_registered, axonlite_forget_remote_state, settings_axonlite_running, YES, YES },
         // BOTH NO: a one-time method swap that lives in SpringBoard on its own.
         { kSettingsAppSwitcherGridEnabled, "App Switcher Grid", NULL, settings_stop_appswitchergrid_registered, appswitchergrid_forget_remote_state, NULL, NO, NO },
+        { kSettingsCameraControlFlashlightEnabled, "Camera Control Flashlight", NULL, settings_stop_camera_control_flashlight_registered, camera_control_flashlight_forget_remote_state, NULL, NO, NO },
+        { kSettingsElixssForce120HzEnabled, "Force 120 Hz", NULL, settings_stop_force120hz_registered, force120hz_forget_remote_state, NULL, NO, NO },
         // BOTH NO, like Hide Labels: the iPad Dock lives in SpringBoard on its
         // own and doesn't need the RemoteCall session pinned open (which left
         // the hijacked thread in SpringBoard; killing Cyanide then crashed it
@@ -1530,6 +1555,8 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsLayoutExtrasEnabled,
             kSettingsSBToolsWithTweaks,
             kSettingsFloatingDockEnabled,
+            kSettingsCameraControlFlashlightEnabled,
+            kSettingsElixssForce120HzEnabled,
             kSettingsLockedPreviewsEnabled,
             kSettingsSwitcherAutoCloseEnabled,
             kSettingsCarrierAliasEnabled,
@@ -2355,7 +2382,15 @@ static void settings_stop_disabled_applied_springboard_tweaks_locked(NSUserDefau
         @try {
             bool stopped = g_springboard_rc_ready ? entry->stop(NO) : false;
             if (entry->forget) entry->forget();
-            settings_mark_tweak_applied(entry->key, NO);
+            BOOL retryableCameraMotion =
+                [entry->key isEqualToString:kSettingsCameraControlFlashlightEnabled] ||
+                [entry->key isEqualToString:kSettingsElixssForce120HzEnabled];
+            if (stopped || !retryableCameraMotion) {
+                settings_mark_tweak_applied(entry->key, NO);
+            } else {
+                log_user("[WARN] %s stop was not verified; removal stays queued for retry.\n",
+                         entry->name ?: "SpringBoard tweak");
+            }
             printf("[SETTINGS] disabled %s cleanup result=%d\n",
                    entry->name ?: "tweak",
                    stopped);
@@ -9273,6 +9308,12 @@ static void settings_note_package_configuration_changed(NSString *key)
         log_user("[SBCUSTOMIZER] Settings changed — layout apply is pending.\n");
         settings_notify_package_queue_changed_async();
     }
+    if ([key isEqualToString:kSettingsElixssForce120HzIncludeSpringBoard]) {
+        // The SpringBoard choice changes an installed one-shot hook. Reconcile
+        // it in the next Apply run, where the normal session gates are active.
+        settings_mark_tweak_applied(kSettingsElixssForce120HzEnabled, NO);
+        settings_notify_package_queue_changed_async();
+    }
 }
 
 static BOOL settings_key_is_quickloader(NSString *key)
@@ -10560,6 +10601,9 @@ void settings_register_defaults(void)
         kSettingsLiveWPVideoPath: @"",
 
         kSettingsAppSwitcherGridEnabled: @NO,
+        kSettingsCameraControlFlashlightEnabled: @NO,
+        kSettingsElixssForce120HzEnabled: @NO,
+        kSettingsElixssForce120HzIncludeSpringBoard: @NO,
         kSettingsFloatingDockEnabled: @NO,
         kSettingsLockedPreviewsEnabled: @NO,
         kSettingsSwitcherAutoCloseEnabled: @NO,
@@ -10774,7 +10818,15 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             NSSet<NSString *> *carPlayOnlyKeys = pendingOnly ? settings_run_only_keys() : nil;
             BOOL runCarPlaySiri = [carPlayOnlyKeys containsObject:kSettingsCarPlayWithoutSiriEnabled] &&
                                   !ios27_unavailable_key(kSettingsCarPlayWithoutSiriEnabled);
+            // A Terminus run can connect to only one process. Decide the
+            // dedicated CarPlay/Powercuff target before expanding a pending
+            // run into a full SpringBoard refresh.
+            BOOL oneConnection = TerminusDuoRemoteCallSupported();
+            BOOL dedicatedOtherTarget = oneConnection &&
+                (runCarPlaySiri ||
+                 [carPlayOnlyKeys isEqualToSet:[NSSet setWithObject:kSettingsPowercuffEnabled]]);
             BOOL forceSpringBoardRefresh = (runPowercuff || runCarPlaySiri) &&
+                                           !dedicatedOtherTarget &&
                                            settings_has_persistent_springboard_remote_call_user();
             BOOL springBoardPendingOnly = pendingOnly && !forceSpringBoardRefresh;
             BOOL statBarEnabled = [d boolForKey:kSettingsStatBarEnabled];
@@ -10782,6 +10834,8 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL niceBarLiteEnabled = [d boolForKey:kSettingsNiceBarLiteEnabled];
             BOOL axonLiteEnabled = [d boolForKey:kSettingsAxonLiteEnabled];
             BOOL appSwitcherGridEnabled = [d boolForKey:kSettingsAppSwitcherGridEnabled];
+            BOOL cameraControlFlashlightEnabled = [d boolForKey:kSettingsCameraControlFlashlightEnabled];
+            BOOL force120HzEnabled = [d boolForKey:kSettingsElixssForce120HzEnabled];
             BOOL floatingDockEnabled = [d boolForKey:kSettingsFloatingDockEnabled];
             BOOL lockedPreviewsEnabled = [d boolForKey:kSettingsLockedPreviewsEnabled];
             BOOL themerEnabled = [d boolForKey:kSettingsThemerEnabled];
@@ -10797,6 +10851,10 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runNiceBarLite = settings_enabled_tweak_should_run(d, kSettingsNiceBarLiteEnabled, springBoardPendingOnly);
             BOOL runAxonLite = settings_enabled_tweak_should_run(d, kSettingsAxonLiteEnabled, springBoardPendingOnly);
             BOOL runAppSwitcherGrid = settings_enabled_tweak_should_run(d, kSettingsAppSwitcherGridEnabled, springBoardPendingOnly);
+            BOOL runCameraControlFlashlight = camera_control_flashlight_supported_device() &&
+                settings_enabled_tweak_should_run(d, kSettingsCameraControlFlashlightEnabled, springBoardPendingOnly);
+            BOOL runForce120Hz = force120hz_supported() &&
+                settings_enabled_tweak_should_run(d, kSettingsElixssForce120HzEnabled, springBoardPendingOnly);
             BOOL runFloatingDock = settings_enabled_tweak_should_run(d, kSettingsFloatingDockEnabled, springBoardPendingOnly);
             BOOL runLockedPreviews = settings_enabled_tweak_should_run(d, kSettingsLockedPreviewsEnabled, springBoardPendingOnly);
             BOOL relockPreviews = !lockedPreviewsEnabled && lockedpreviews_relock_pending();
@@ -10834,18 +10892,19 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL undoDarkTweaks = settings_dark_tweaks_undo_needed(d, scopedKeys);
             // iOS 27: one connection per launch, to one process. A run for
             // CarPlay or Powercuff alone leaves SpringBoard's leftovers for later.
-            BOOL oneConnection = TerminusDuoRemoteCallSupported();
-            if (oneConnection &&
-                (runCarPlaySiri ||
-                 [scopedKeys isEqualToSet:[NSSet setWithObject:kSettingsPowercuffEnabled]])) {
+            if (dedicatedOtherTarget) {
                 relockPreviews = NO;
                 restoreLayoutExtras = NO;
                 cleanupDisabledSpringBoardTweaks = NO;
                 undoDarkTweaks = NO;
                 forceSpringBoardRefresh = NO;
+                // These new one-shot tweaks must not turn a CarPlay or
+                // Powercuff-only run into a second SpringBoard connection.
+                runCameraControlFlashlight = NO;
+                runForce120Hz = NO;
                 if (runCarPlaySiri) resetPowercuff = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runCameraControlFlashlight || runForce120Hz || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             if (oneConnection && needsSpringBoard && (runPowercuff || resetPowercuff)) {
                 runPowercuff = NO;
@@ -10881,6 +10940,8 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAxonLite) total++;
             if (runGravityLite) total++;
             if (runAppSwitcherGrid) total++;
+            if (runCameraControlFlashlight) total++;
+            if (runForce120Hz) total++;
             if (runFloatingDock) total++;
             if (runLockedPreviews || relockPreviews) total++;
             if (runAutoClose) total++;
@@ -10904,6 +10965,8 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runNiceBarLite) [enabledTweaks addObject:@"nicebar"];
             if (runAxonLite) [enabledTweaks addObject:@"axon"];
             if (runAppSwitcherGrid) [enabledTweaks addObject:@"app-switcher-grid"];
+            if (runCameraControlFlashlight) [enabledTweaks addObject:@"camera-control-flashlight"];
+            if (runForce120Hz) [enabledTweaks addObject:@"force-120hz"];
             if (runFloatingDock) [enabledTweaks addObject:@"ipad-dock"];
             if (runLockedPreviews) [enabledTweaks addObject:@"locked-previews"];
             if (runAutoClose) [enabledTweaks addObject:@"switcher-autoclose"];
@@ -11741,6 +11804,62 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                         if (!ok) [runWarnings addObject:@"App Switcher Grid"];
                     } else if (!appSwitcherGridEnabled) {
                         appswitchergrid_stop_in_session();
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
+                    if (runCameraControlFlashlight) {
+                        settings_progress(&step, total, "Linking Camera Control flashlight");
+                        bool supported = camera_control_flashlight_supported_device();
+                        bool ok = supported &&
+                                  camera_control_flashlight_apply_in_session();
+                        settings_mark_tweak_applied(kSettingsCameraControlFlashlightEnabled,
+                                                    ok && [d boolForKey:kSettingsCameraControlFlashlightEnabled]);
+                        log_user("%s Camera Control Flashlight %s%s%s.\n",
+                                 ok ? "[OK]" : "[WARN]", ok ? "linked" : "did not link",
+                                 ok ? "" : ": ",
+                                 ok ? "" : (!supported ? "unsupported device/build" :
+                                               (camera_control_flashlight_last_error() ?: "unknown error")));
+                        if (!ok) [runWarnings addObject:@"Camera Control Flashlight"];
+                    } else if (!cameraControlFlashlightEnabled &&
+                               settings_tweak_is_applied(kSettingsCameraControlFlashlightEnabled)) {
+                        if (camera_control_flashlight_stop_in_session()) {
+                            settings_mark_tweak_applied(kSettingsCameraControlFlashlightEnabled, NO);
+                        } else {
+                            log_user("[WARN] Camera Control Flashlight undo uncertain; restart clears its in-memory link.\n");
+                            [runWarnings addObject:@"Camera Control Flashlight undo"];
+                        }
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
+                    if (runForce120Hz) {
+                        settings_progress(&step, total, "Enabling Force 120 Hz");
+                        uint32_t flags = Force120HzApps |
+                            ([d boolForKey:kSettingsElixssForce120HzIncludeSpringBoard]
+                                ? Force120HzSpringBoard : 0u);
+                        bool ok = force120hz_supported() && force120hz_apply_in_session(flags);
+                        settings_mark_tweak_applied(kSettingsElixssForce120HzEnabled,
+                                                    ok && [d boolForKey:kSettingsElixssForce120HzEnabled]);
+                        log_user("%s Force 120 Hz %s (apps=%d SpringBoard=%d)%s%s.\n",
+                                 ok ? "[OK]" : "[WARN]", ok ? "enabled" : "did not apply",
+                                 (flags & Force120HzApps) != 0,
+                                 (flags & Force120HzSpringBoard) != 0,
+                                 ok ? "" : ": ",
+                                 ok ? "" : (force120hz_last_error() ?: "unknown error"));
+                        if (!ok) [runWarnings addObject:@"Force 120 Hz"];
+                    } else if (!force120HzEnabled &&
+                               settings_tweak_is_applied(kSettingsElixssForce120HzEnabled)) {
+                        if (force120hz_stop_in_session()) {
+                            settings_mark_tweak_applied(kSettingsElixssForce120HzEnabled, NO);
+                        } else {
+                            log_user("[WARN] Force 120 Hz undo uncertain; restart clears its in-memory change.\n");
+                            [runWarnings addObject:@"Force 120 Hz undo"];
+                        }
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -17810,6 +17929,39 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)cameraControlFlashlightRows
+{
+    BOOL requested = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsCameraControlFlashlightEnabled];
+    BOOL applied = settings_tweak_is_applied(kSettingsCameraControlFlashlightEnabled);
+    return @[
+        @{ @"kind": @"info",
+           @"title": applied ? CyanideLocalized(@"Camera Control: Flashlight linked") : (requested ? CyanideLocalized(@"Camera Control: Pending or unverified") : CyanideLocalized(@"Camera Control: Not requested")),
+           @"subtitle": CyanideLocalized(@"A single press toggles the native flashlight, including while locked. The link lives in SpringBoard memory until respring or reboot. After a failed apply, restart before retrying.") },
+        @{ @"kind": @"info",
+           @"title": CyanideLocalized(@"Double-click app stays in iOS Settings"),
+           @"subtitle": CyanideLocalized(@"In Settings › Camera › Camera Control, choose an app and Double Click. Cyanide waits for iOS's second click; a real double click leaves the flashlight unchanged. With Single Click, choose None for Launch Camera.") },
+        @{ @"kind": @"info",
+           @"title": CyanideLocalized(@"Use one Camera Control owner per boot"),
+           @"subtitle": CyanideLocalized(@"Activate after a fresh restart. Do not also activate Camera Torch or Samae's Camera Control link in that boot; a duplicate observer could toggle the flashlight twice.") },
+    ];
+}
+
+- (NSArray<NSDictionary *> *)force120HzRows
+{
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    BOOL requested = [d boolForKey:kSettingsElixssForce120HzEnabled];
+    BOOL applied = settings_tweak_is_applied(kSettingsElixssForce120HzEnabled);
+    BOOL home = [d boolForKey:kSettingsElixssForce120HzIncludeSpringBoard];
+    return @[
+        @{ @"kind": @"info",
+           @"title": applied ? (home ? CyanideLocalized(@"Force 120 Hz: Apps + Home Screen") : CyanideLocalized(@"Force 120 Hz: Apps")) : (requested ? CyanideLocalized(@"Force 120 Hz: Pending update") : CyanideLocalized(@"Force 120 Hz: Not requested")),
+           @"subtitle": CyanideLocalized(@"Apps-only requests 120 Hz in apps launched after this tweak is applied. iOS determines the actual rate. A prior mode can stay active until Apply or respring. No display preference file is written.") },
+        @{ @"kind": @"toggle", @"key": kSettingsElixssForce120HzIncludeSpringBoard,
+           @"title": CyanideLocalized(@"Include Home Screen"),
+           @"subtitle": CyanideLocalized(@"Optional. Requesting 120 Hz for SpringBoard can make some app transitions less smooth; Apps-only is the default.") },
+    ];
+}
+
 - (NSArray<NSDictionary *> *)floatingDockRows
 {
     BOOL applied = settings_tweak_is_applied(kSettingsFloatingDockEnabled);
@@ -17978,6 +18130,16 @@ static const NSInteger kPasscodePreviewRow = 1;
     } else if (section == SectionAppSwitcherGrid) {
         [out addObject:@{@"title": @"Switcher style",
                          @"value": settings_tweak_is_applied(kSettingsAppSwitcherGridEnabled) ? @"Grid" : @"Stock"}];
+    } else if (section == SectionCameraControlFlashlight) {
+        BOOL requested = [d boolForKey:kSettingsCameraControlFlashlightEnabled];
+        [out addObject:@{@"title": CyanideLocalized(@"Camera Control"),
+                         @"value": settings_tweak_is_applied(kSettingsCameraControlFlashlightEnabled) ? CyanideLocalized(@"Flashlight") : (requested ? CyanideLocalized(@"Pending") : CyanideLocalized(@"Off"))}];
+    } else if (section == SectionForce120Hz) {
+        BOOL requested = [d boolForKey:kSettingsElixssForce120HzEnabled];
+        BOOL applied = settings_tweak_is_applied(kSettingsElixssForce120HzEnabled);
+        BOOL home = [d boolForKey:kSettingsElixssForce120HzIncludeSpringBoard];
+        [out addObject:@{@"title": CyanideLocalized(@"120 Hz"),
+                         @"value": applied ? (home ? CyanideLocalized(@"Apps + Home Screen") : CyanideLocalized(@"Apps")) : (requested ? CyanideLocalized(@"Pending") : CyanideLocalized(@"Off"))}];
     } else if (section == SectionFloatingDock) {
         [out addObject:@{@"title": @"Dock",
                          @"value": settings_tweak_is_applied(kSettingsFloatingDockEnabled) ? @"iPad" : @"Stock"}];
@@ -18052,6 +18214,8 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionNiceBarLite: return self.nicebarLiteRows;
         case SectionAxonLite:  return self.axonLiteRows;
         case SectionAppSwitcherGrid: return self.appSwitcherGridRows;
+        case SectionCameraControlFlashlight: return self.cameraControlFlashlightRows;
+        case SectionForce120Hz: return self.force120HzRows;
         case SectionFloatingDock: return self.floatingDockRows;
         case SectionFastLockXLite: return settings_fastlockx_lite_install_allowed() ? self.fastLockXLiteRows : @[];
         case SectionGravityLite: return self.gravityLiteRows;
@@ -18095,6 +18259,8 @@ static const NSInteger kPasscodePreviewRow = 1;
 #endif
         @{ @"title": @"Gravity Lite",       @"icon": @"arrow.down.circle.fill",              @"color": [UIColor systemGreenColor],  @"section": @(SectionGravityLite) },
         @{ @"title": @"App Switcher Grid",  @"icon": @"square.grid.2x2.fill",                @"color": [UIColor systemOrangeColor], @"section": @(SectionAppSwitcherGrid) },
+        @{ @"title": CyanideLocalized(@"Camera Control Flashlight"), @"icon": @"flashlight.on.fill",             @"color": [UIColor systemYellowColor], @"section": @(SectionCameraControlFlashlight) },
+        @{ @"title": CyanideLocalized(@"Force 120 Hz"),      @"icon": @"display",                                @"color": [UIColor systemCyanColor],   @"section": @(SectionForce120Hz) },
         @{ @"title": @"iPad Dock",          @"icon": @"dock.rectangle",                      @"color": [UIColor systemBlueColor],   @"section": @(SectionFloatingDock) },
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
         @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
@@ -18543,6 +18709,12 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
     }
     if (s == SectionAppSwitcherGrid) {
         return @"Runtime patch. It changes SpringBoard's app switcher style in memory, writes no system files, and a respring restores stock. Unsupported builds may glitch the app switcher or crash SpringBoard.";
+    }
+    if (s == SectionCameraControlFlashlight) {
+        return CyanideLocalized(@"One boot, one Camera Control owner. Apply after a fresh restart and leave Camera Torch and Samae's Camera Control link off. iOS controls whether a double click opens an app; Cyanide only delays the single-click flashlight until the second-click window closes.");
+    }
+    if (s == SectionForce120Hz) {
+        return CyanideLocalized(@"Apps-only is the default. Include Home Screen is optional and may make app transitions less smooth. Only newly launched apps receive the launch option; re-run Apply Tweaks after changing this choice. iOS still chooses the actual rate; Always-On Display retains its low-refresh behavior.");
     }
     if (s == SectionFloatingDock) {
         return @"SpringBoard's own iPad-style Dock with the App Library button, created in memory for the current SpringBoard session. Writes no system files; it turns on SpringBoard's \"App Library in Dock\" preference while active and off again when you turn the tweak off. Works together with Disable App Library: the App Library is then only in the Dock.\n\nPorted from hxhlb/cyanide (Banana).";

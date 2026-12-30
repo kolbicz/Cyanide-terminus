@@ -1105,6 +1105,80 @@
 		<string>Limite d’appairage watchOS</string>
 		<key>watchOS limit</key>
 		<string>Limite watchOS</string>
+		<key>Camera Control: Flashlight linked</key>
+		<string>Camera Control: Flashlight linked</string>
+		<key>Camera Control: Pending or unverified</key>
+		<string>Camera Control: Pending or unverified</string>
+		<key>Camera Control: Not requested</key>
+		<string>Camera Control: Not requested</string>
+		<key>A single press toggles the native flashlight, including while locked. The link lives in SpringBoard memory until respring or reboot. After a failed apply, restart before retrying.</key>
+		<string>A single press toggles the native flashlight, including while locked. The link lives in SpringBoard memory until respring or reboot. After a failed apply, restart before retrying.</string>
+		<key>Double-click app stays in iOS Settings</key>
+		<string>Double-click app stays in iOS Settings</string>
+		<key>In Settings › Camera › Camera Control, choose an app and Double Click. Cyanide waits for iOS's second click; a real double click leaves the flashlight unchanged. With Single Click, choose None for Launch Camera.</key>
+		<string>In Settings › Camera › Camera Control, choose an app and Double Click. Cyanide waits for iOS's second click; a real double click leaves the flashlight unchanged. With Single Click, choose None for Launch Camera.</string>
+		<key>Use one Camera Control owner per boot</key>
+		<string>Use one Camera Control owner per boot</string>
+		<key>Activate after a fresh restart. Do not also activate Camera Torch or Samae's Camera Control link in that boot; a duplicate observer could toggle the flashlight twice.</key>
+		<string>Activate after a fresh restart. Do not also activate Camera Torch or Samae's Camera Control link in that boot; a duplicate observer could toggle the flashlight twice.</string>
+		<key>Force 120 Hz: Apps + Home Screen</key>
+		<string>Force 120 Hz: Apps + Home Screen</string>
+		<key>Force 120 Hz: Apps</key>
+		<string>Force 120 Hz: Apps</string>
+		<key>Force 120 Hz: Pending update</key>
+		<string>Force 120 Hz: Pending update</string>
+		<key>Force 120 Hz: Not requested</key>
+		<string>Force 120 Hz: Not requested</string>
+		<key>Apps-only requests 120 Hz in apps launched after this tweak is applied. iOS determines the actual rate. A prior mode can stay active until Apply or respring. No display preference file is written.</key>
+		<string>Apps-only requests 120 Hz in apps launched after this tweak is applied. iOS determines the actual rate. A prior mode can stay active until Apply or respring. No display preference file is written.</string>
+		<key>Include Home Screen</key>
+		<string>Include Home Screen</string>
+		<key>Optional. Requesting 120 Hz for SpringBoard can make some app transitions less smooth; Apps-only is the default.</key>
+		<string>Optional. Requesting 120 Hz for SpringBoard can make some app transitions less smooth; Apps-only is the default.</string>
+		<key>Camera Control</key>
+		<string>Camera Control</string>
+		<key>Flashlight</key>
+		<string>Flashlight</string>
+		<key>Pending</key>
+		<string>Pending</string>
+		<key>120 Hz</key>
+		<string>120 Hz</string>
+		<key>Apps + Home Screen</key>
+		<string>Apps + Home Screen</string>
+		<key>Apps</key>
+		<string>Apps</string>
+		<key>Camera Control Flashlight</key>
+		<string>Camera Control Flashlight</string>
+		<key>Force 120 Hz</key>
+		<string>Force 120 Hz</string>
+		<key>One boot, one Camera Control owner. Apply after a fresh restart and leave Camera Torch and Samae's Camera Control link off. iOS controls whether a double click opens an app; Cyanide only delays the single-click flashlight until the second-click window closes.</key>
+		<string>One boot, one Camera Control owner. Apply after a fresh restart and leave Camera Torch and Samae's Camera Control link off. iOS controls whether a double click opens an app; Cyanide only delays the single-click flashlight until the second-click window closes.</string>
+		<key>Apps-only is the default. Include Home Screen is optional and may make app transitions less smooth. Only newly launched apps receive the launch option; re-run Apply Tweaks after changing this choice. iOS still chooses the actual rate; Always-On Display retains its low-refresh behavior.</key>
+		<string>Apps-only is the default. Include Home Screen is optional and may make app transitions less smooth. Only newly launched apps receive the launch option; re-run Apply Tweaks after changing this choice. iOS still chooses the actual rate; Always-On Display retains its low-refresh behavior.</string>
+		<key>Single press flashlight; double click still opens your app</key>
+		<string>Single press flashlight; double click still opens your app</string>
+		<key>Links Camera Control to SpringBoard's native flashlight toggle for this boot. A single press switches the flashlight on or off, including on the Lock Screen. If iOS is set to Double Click, Cyanide waits for the second click; the double click launches the app selected in iOS Settings and leaves the flashlight unchanged. No system file is changed.&#10;&#10;Use one Camera Control owner per boot: restart before applying, and do not activate Camera Torch or Samae's Camera Control link in that boot. The link disappears after a respring or reboot. This package ports the CameraTorch work by elixss into Cyanide's existing SpringBoard session.</key>
+		<string>Links Camera Control to SpringBoard's native flashlight toggle for this boot. A single press switches the flashlight on or off, including on the Lock Screen. If iOS is set to Double Click, Cyanide waits for the second click; the double click launches the app selected in iOS Settings and leaves the flashlight unchanged. No system file is changed.&#10;&#10;Use one Camera Control owner per boot: restart before applying, and do not activate Camera Torch or Samae's Camera Control link in that boot. The link disappears after a respring or reboot. This package ports the CameraTorch work by elixss into Cyanide's existing SpringBoard session.</string>
+		<key>Only the exact iPhone 17 Pro Max / 24B156 layout is admitted in this first port. This Cyanide port has not been live-tested. Do not combine Camera Control owners in one boot; an unknown older observer could toggle twice.</key>
+		<string>Only the exact iPhone 17 Pro Max / 24B156 layout is admitted in this first port. This Cyanide port has not been live-tested. Do not combine Camera Control owners in one boot; an unknown older observer could toggle twice.</string>
+		<key>This first port is limited to iPhone18,2 / 24B156.</key>
+		<string>This first port is limited to iPhone18,2 / 24B156.</string>
+		<key>Force 120 Hz (24B156)</key>
+		<string>Force 120 Hz (24B156)</string>
+		<key>Prefer 120 Hz for newly launched apps; optional Home Screen</key>
+		<string>Prefer 120 Hz for newly launched apps; optional Home Screen</string>
+		<key>SpringBoard passes the QuartzCore CA_FORCE_120HZ launch option to newly launched apps, requesting 120 Hz while they animate. Apps-only is the default. In Settings you can also request 120 Hz for the Home Screen, although that can make app transitions less smooth. iOS still chooses the actual display rate. Always-On Display retains its low-refresh behavior. The SpringBoard-side change lasts until respring or reboot; no display preference file is written.&#10;&#10;Ported from SmoothEnabler by elixss. This 24B156 RAM-only route is distinct from the touch/VFD preference approach proposed in upstream PR #117.</key>
+		<string>SpringBoard passes the QuartzCore CA_FORCE_120HZ launch option to newly launched apps, requesting 120 Hz while they animate. Apps-only is the default. In Settings you can also request 120 Hz for the Home Screen, although that can make app transitions less smooth. iOS still chooses the actual display rate. Always-On Display retains its low-refresh behavior. The SpringBoard-side change lasts until respring or reboot; no display preference file is written.&#10;&#10;Ported from SmoothEnabler by elixss. This 24B156 RAM-only route is distinct from the touch/VFD preference approach proposed in upstream PR #117.</string>
+		<key>Only the exact iPhone18,2 / 24B156 target is admitted. This Cyanide port has not been live-tested. Apps launched before applying may need a restart. Home Screen mode can make transitions hitch; use Apps-only first.</key>
+		<string>Only the exact iPhone18,2 / 24B156 target is admitted. This Cyanide port has not been live-tested. Apps launched before applying may need a restart. Home Screen mode can make transitions hitch; use Apps-only first.</string>
+		<key>Linking Camera Control flashlight</key>
+		<string>Linking Camera Control flashlight</string>
+		<key>Enabling Force 120 Hz</key>
+		<string>Enabling Force 120 Hz</string>
+		<key>Camera Control Flashlight undo</key>
+		<string>Camera Control Flashlight undo</string>
+		<key>Force 120 Hz undo</key>
+		<string>Force 120 Hz undo</string>
 	</dict>
 </dict>
 </plist>

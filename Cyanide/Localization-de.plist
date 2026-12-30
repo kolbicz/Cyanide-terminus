@@ -1105,6 +1105,80 @@
 		<string>watchOS-Kopplungslimit</string>
 		<key>watchOS limit</key>
 		<string>watchOS-Limit</string>
+		<key>Camera Control: Flashlight linked</key>
+		<string>Camera Control: Taschenlampe verknüpft</string>
+		<key>Camera Control: Pending or unverified</key>
+		<string>Camera Control: ausstehend oder ungeprüft</string>
+		<key>Camera Control: Not requested</key>
+		<string>Camera Control: nicht angefordert</string>
+		<key>A single press toggles the native flashlight, including while locked. The link lives in SpringBoard memory until respring or reboot. After a failed apply, restart before retrying.</key>
+		<string>Ein Einzelklick schaltet die native Taschenlampe, auch bei gesperrtem Gerät. Die Verknüpfung bleibt bis zum Respring oder Neustart im SpringBoard-Speicher. Starte nach einer fehlgeschlagenen Aktivierung neu, bevor du es erneut versuchst.</string>
+		<key>Double-click app stays in iOS Settings</key>
+		<string>Die Doppelklick-App bleibt in den iOS-Einstellungen</string>
+		<key>In Settings › Camera › Camera Control, choose an app and Double Click. Cyanide waits for iOS's second click; a real double click leaves the flashlight unchanged. With Single Click, choose None for Launch Camera.</key>
+		<string>Wähle unter Einstellungen › Kamera › Camera Control eine App und „Doppelklick“. Cyanide wartet auf den zweiten iOS-Klick; ein echter Doppelklick lässt die Taschenlampe unverändert. Bei „Einzelklick“ wähle für „Kamera öffnen“ die Option „Keine“.</string>
+		<key>Use one Camera Control owner per boot</key>
+		<string>Nur eine Camera-Control-Verknüpfung pro Neustart</string>
+		<key>Activate after a fresh restart. Do not also activate Camera Torch or Samae's Camera Control link in that boot; a duplicate observer could toggle the flashlight twice.</key>
+		<string>Aktiviere die Funktion nach einem Neustart. Aktiviere im selben Boot weder Camera Torch noch Samaes Camera-Control-Verknüpfung; ein doppelter Observer könnte die Taschenlampe zweimal schalten.</string>
+		<key>Force 120 Hz: Apps + Home Screen</key>
+		<string>120 Hz: Apps + Home-Bildschirm</string>
+		<key>Force 120 Hz: Apps</key>
+		<string>120 Hz: Apps</string>
+		<key>Force 120 Hz: Pending update</key>
+		<string>120 Hz: Aktualisierung ausstehend</string>
+		<key>Force 120 Hz: Not requested</key>
+		<string>120 Hz: nicht angefordert</string>
+		<key>Apps-only requests 120 Hz in apps launched after this tweak is applied. iOS determines the actual rate. A prior mode can stay active until Apply or respring. No display preference file is written.</key>
+		<string>„Nur Apps“ fordert 120 Hz für Apps an, die nach der Aktivierung gestartet werden. iOS bestimmt die tatsächliche Bildrate. Ein vorheriger Modus kann bis „Anwenden“ oder zum Respring aktiv bleiben. Es wird keine Anzeige-Einstellungsdatei geschrieben.</string>
+		<key>Include Home Screen</key>
+		<string>Home-Bildschirm einbeziehen</string>
+		<key>Optional. Requesting 120 Hz for SpringBoard can make some app transitions less smooth; Apps-only is the default.</key>
+		<string>Optional. Die 120-Hz-Anforderung für SpringBoard kann manche App-Übergänge weniger flüssig machen; standardmäßig gilt sie nur für Apps.</string>
+		<key>Camera Control</key>
+		<string>Camera Control</string>
+		<key>Flashlight</key>
+		<string>Taschenlampe</string>
+		<key>Pending</key>
+		<string>Ausstehend</string>
+		<key>120 Hz</key>
+		<string>120 Hz</string>
+		<key>Apps + Home Screen</key>
+		<string>Apps + Home-Bildschirm</string>
+		<key>Apps</key>
+		<string>Apps</string>
+		<key>Camera Control Flashlight</key>
+		<string>Camera Control: Taschenlampe</string>
+		<key>Force 120 Hz</key>
+		<string>120 Hz anfordern</string>
+		<key>One boot, one Camera Control owner. Apply after a fresh restart and leave Camera Torch and Samae's Camera Control link off. iOS controls whether a double click opens an app; Cyanide only delays the single-click flashlight until the second-click window closes.</key>
+		<string>Pro Neustart nur eine Camera-Control-Verknüpfung. Aktiviere nach einem Neustart und lasse Camera Torch sowie Samaes Camera-Control-Verknüpfung aus. iOS bestimmt, ob ein Doppelklick eine App öffnet; Cyanide verzögert nur die Taschenlampe beim Einzelklick bis zum Ende des Doppelklick-Zeitfensters.</string>
+		<key>Apps-only is the default. Include Home Screen is optional and may make app transitions less smooth. Only newly launched apps receive the launch option; re-run Apply Tweaks after changing this choice. iOS still chooses the actual rate; Always-On Display retains its low-refresh behavior.</key>
+		<string>Standardmäßig gilt die Anforderung nur für Apps. Der Home-Bildschirm ist optional und kann App-Übergänge weniger flüssig machen. Nur neu gestartete Apps erhalten die Startoption; führe „Tweaks anwenden“ nach einer Änderung erneut aus. iOS wählt weiterhin die tatsächliche Bildrate; das Always-On-Display behält seine niedrige Bildrate.</string>
+		<key>Single press flashlight; double click still opens your app</key>
+		<string>Einzelklick: Taschenlampe; Doppelklick öffnet weiterhin deine App</string>
+		<key>Links Camera Control to SpringBoard's native flashlight toggle for this boot. A single press switches the flashlight on or off, including on the Lock Screen. If iOS is set to Double Click, Cyanide waits for the second click; the double click launches the app selected in iOS Settings and leaves the flashlight unchanged. No system file is changed.&#10;&#10;Use one Camera Control owner per boot: restart before applying, and do not activate Camera Torch or Samae's Camera Control link in that boot. The link disappears after a respring or reboot. This package ports the CameraTorch work by elixss into Cyanide's existing SpringBoard session.</key>
+		<string>Verknüpft Camera Control für diesen Boot mit SpringBoards nativer Taschenlampenfunktion. Ein Einzelklick schaltet die Taschenlampe auch auf dem Sperrbildschirm ein oder aus. Ist in iOS „Doppelklick“ eingestellt, wartet Cyanide auf den zweiten Klick; der Doppelklick öffnet die in den iOS-Einstellungen gewählte App und lässt die Taschenlampe unverändert. Keine Systemdatei wird geändert.&#10;&#10;Verwende pro Neustart nur eine Camera-Control-Verknüpfung: Starte vor dem Aktivieren neu und aktiviere in diesem Boot weder Camera Torch noch Samaes Camera-Control-Verknüpfung. Die Verknüpfung verschwindet nach einem Respring oder Neustart. Dieses Paket portiert die CameraTorch-Arbeit von elixss in Cyanides vorhandene SpringBoard-Sitzung.</string>
+		<key>Only the exact iPhone 17 Pro Max / 24B156 layout is admitted in this first port. This Cyanide port has not been live-tested. Do not combine Camera Control owners in one boot; an unknown older observer could toggle twice.</key>
+		<string>Diese erste Portierung unterstützt nur das exakte iPhone 17 Pro Max / 24B156. Sie wurde in Cyanide noch nicht am Gerät getestet. Verwende pro Neustart nur eine Camera-Control-Verknüpfung; ein älterer unbekannter Observer könnte die Taschenlampe doppelt schalten.</string>
+		<key>This first port is limited to iPhone18,2 / 24B156.</key>
+		<string>Diese erste Portierung ist auf iPhone18,2 / 24B156 beschränkt.</string>
+		<key>Force 120 Hz (24B156)</key>
+		<string>120 Hz anfordern (24B156)</string>
+		<key>Prefer 120 Hz for newly launched apps; optional Home Screen</key>
+		<string>120 Hz für neu gestartete Apps bevorzugen; Home-Bildschirm optional</string>
+		<key>SpringBoard passes the QuartzCore CA_FORCE_120HZ launch option to newly launched apps, requesting 120 Hz while they animate. Apps-only is the default. In Settings you can also request 120 Hz for the Home Screen, although that can make app transitions less smooth. iOS still chooses the actual display rate. Always-On Display retains its low-refresh behavior. The SpringBoard-side change lasts until respring or reboot; no display preference file is written.&#10;&#10;Ported from SmoothEnabler by elixss. This 24B156 RAM-only route is distinct from the touch/VFD preference approach proposed in upstream PR #117.</key>
+		<string>SpringBoard übergibt neu gestarteten Apps die QuartzCore-Startoption CA_FORCE_120HZ und fordert damit während Animationen 120 Hz an. Standardmäßig gilt das nur für Apps. In den Einstellungen kannst du auch für den Home-Bildschirm 120 Hz anfordern; dadurch können App-Übergänge weniger flüssig wirken. iOS entscheidet weiterhin über die tatsächliche Bildrate. Das Always-On-Display behält seine niedrige Bildrate. Die Änderung in SpringBoard gilt bis zum Respring oder Neustart; es wird keine Anzeige-Einstellungsdatei geschrieben.&#10;&#10;Portiert aus SmoothEnabler von elixss. Dieser rein speicherbasierte 24B156-Weg unterscheidet sich vom Touch-/VFD-Präferenz-Ansatz in Upstream-PR #117.</string>
+		<key>Only the exact iPhone18,2 / 24B156 target is admitted. This Cyanide port has not been live-tested. Apps launched before applying may need a restart. Home Screen mode can make transitions hitch; use Apps-only first.</key>
+		<string>Nur das exakte Ziel iPhone18,2 / 24B156 wird unterstützt. Diese Cyanide-Portierung wurde noch nicht am Gerät getestet. Bereits laufende Apps müssen möglicherweise neu gestartet werden. Der Home-Bildschirm-Modus kann Übergänge stocken lassen; teste zuerst nur Apps.</string>
+		<key>Linking Camera Control flashlight</key>
+		<string>Camera-Control-Taschenlampe verknüpfen</string>
+		<key>Enabling Force 120 Hz</key>
+		<string>120 Hz aktivieren</string>
+		<key>Camera Control Flashlight undo</key>
+		<string>Camera-Control-Taschenlampe zurücksetzen</string>
+		<key>Force 120 Hz undo</key>
+		<string>120 Hz zurücksetzen</string>
 	</dict>
 </dict>
 </plist>
