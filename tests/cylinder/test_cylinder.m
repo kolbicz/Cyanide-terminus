@@ -60,10 +60,13 @@ typedef struct SBIconCoordinate { NSUInteger column, row; } SBIconCoordinate;
 - (CGPoint)originForIconAtCoordinate:(SBIconCoordinate)c { const CGFloat w = self.bounds.size.width / 5; return CGPointMake(w * (c.column - 1.0) + (w - 56) / 2, 30 + (c.row - 1.0) * 86 + 1 / 3.0); }
 - (NSUInteger)iconColumnsForCurrentOrientation { return 5; } - (NSUInteger)iconRowsForCurrentOrientation { return 6; } - (NSUInteger)maximumIconCount { return 30; }
 @end
+static CGFloat gStep;   // what a page turn scrolls; 0: the scroll view's width
 @interface SBFolderView : UIView
 @property (nonatomic) UIScrollView *scrollView; @property (nonatomic) NSArray *iconListViews; @property (nonatomic) long long iconVisibilityHandling;
 @end
-@implementation SBFolderView @end
+@implementation SBFolderView
+- (CGPoint)_scrollOffsetForPageAtIndex:(long long)page { return CGPointMake((page - 99) * (gStep ?: self.scrollView.bounds.size.width), 0); }
+@end
 @interface Root : UIViewController @property (nonatomic) SBFolderView *folderView; @end
 @implementation Root @end
 @interface Manager : NSObject @property (nonatomic) Root *rootFolderController; @end
@@ -189,10 +192,75 @@ static void test_changes(SBIconListView *p0)
     }
     own.allowsEdgeAntialiasing = NO;
 
-    // What 2.0.10 left in SpringBoard had two things fewer in its state.
+    // What 2.0.10 left in SpringBoard had three things fewer in its state.
     cylinder_apply_in_session(@"Wave"); spin(.5);
-    for (int i = 0; i < 2; i++) [[gScroll.layer valueForKey:@"cylState"] removeLastObject];
+    for (int i = 0; i < 3; i++) [[gScroll.layer valueForKey:@"cylState"] removeLastObject];
     CHECK(cylinder_stop_in_session() && ![gScroll.layer valueForKey:@"cylState"] && p0.layer.speed == 1, "removes the effect an older Cyanide installed");
+}
+
+// The inner screen of an iPhone Duo: two pages side by side in landscape, each in
+// the middle of its half and moved a little by SpringBoard, and one in portrait.
+static void lay_out(BOOL landscape)
+{
+    const CGFloat step = landscape ? W / 2 : W - 60, list = landscape ? step - 40 : step;
+    gStep = step; gScroll.frame = CGRectMake(0, 0, landscape ? W : step, H);
+    [gFolder.iconListViews enumerateObjectsUsingBlock:^(UIView *l, NSUInteger p, BOOL *stop) {
+        l.bounds = CGRectMake(0, 0, list, H); l.center = CGPointMake((p + 1.5) * step + (landscape ? 12 : 0), H / 2);
+        [l.subviews enumerateObjectsUsingBlock:^(UIView *v, NSUInteger i, BOOL *end) { v.center = CGPointMake(list / 5 * (i % 5 + .5), 58 + (i / 5) * 86.0 + 1 / 3.0); }];
+    }];
+    gScroll.contentSize = CGSizeMake(7 * step, H); gScroll.contentOffset = CGPointMake(step, 0);
+}
+static int out_of_place(UIView *l)
+{
+    int n = !CATransform3DIsIdentity(shown(l).transform);
+    for (UIView *v in l.subviews) n += !CATransform3DIsIdentity(shown(v).transform) || shown(v).opacity < 1;
+    return n;
+}
+static void turn_page(int from, int to, NSString *name)
+{
+    NSArray<UIView *> *l = gFolder.iconListViews;   // page p is at (p + 1) steps
+    begin(); int crossing = 0, moving = 0;
+    for (int i = 1; i < 8; i++) {
+        gScroll.contentOffset = CGPointMake((from + 1 + (to - from) * i / 8.0) * gStep, 0); spin(.02);
+        crossing += out_of_place(l[MAX(from, to)]) > 0;    // on the screen before and after
+        moving += out_of_place(l[MIN(from, to)]) && out_of_place(l[MAX(from, to) + 1]);
+    }
+    gScroll.contentOffset = CGPointMake((to + 1) * gStep, 0); settle();
+    int left = 0; for (UIView *p in l) left += out_of_place(p) + (p.layer.speed != 1);
+    CHECK(crossing >= 6 && moving >= 6 && left == 0, "%s, page %d to %d: the page that crosses moves (%d of 7) with the others (%d of 7), all end in place (%d)", name.UTF8String, from, to, crossing, moving, left);
+}
+static void test_two_pages(void)
+{
+    printf("--- two pages side by side\n");
+    NSArray *lists = gFolder.iconListViews; UIView *empty = lists.lastObject; for (int i = 0; i < 30; i++) [empty addSubview:icon(3, i)];
+    for (NSString *e in @[@"rweichler/Spin", @"Cube", @"rweichler/Page Fade"]) {
+        lay_out(YES);
+        CHECK(cylinder_apply_in_session(e), "%s applies", e.UTF8String); spin(.4);
+        for (int p = 0; p < 2; p++) turn_page(p, p + 1, e);
+        turn_page(2, 1, e);
+    }
+    printf("--- a home screen that turns\n");
+    // There has to be a second home screen for it to be asked for; the tweak says so itself.
+    CHECK(!cylinder_may_turn() && cylinder_fit_turned_in_session(), "one home screen is not looked after");
+    NSString *e = @"rweichler/Spin", *key = @"cylKey"; CALayer *one = [lists[0] subviews][7].layer;
+    lay_out(YES); cylinder_apply_in_session(e); spin(.4); id landscape = [one valueForKey:key];
+    lay_out(NO); begin(); CHECK([lists[0] layer].speed == 1, "off in the other orientation"); end();
+    cylinder_apply_in_session(e); spin(.4); id portrait = [one valueForKey:key];
+    CHECK([gScroll.layer valueForKey:@"cylState"] && [gScroll.layer valueForKey:@"cylStateTurned"] && ![landscape isEqual:portrait], "applied there too, both are kept");
+    for (int i = 0; i < 2; i++) {
+        begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.03);
+        CHECK(out_of_place(lists[0]) && out_of_place(lists[1]) && [[one valueForKey:key] isEqual:portrait], "moves in portrait");
+        gScroll.contentOffset = CGPointMake(2 * gStep, 0); settle(); CHECK(!out_of_place(lists[0]) && !out_of_place(lists[1]), "and ends in place");
+        lay_out(YES); turn_page(0, 1, e); lay_out(NO);
+    }
+    // Turned in the middle of a swipe: the next scroll that ends lets go of the pages.
+    begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.03); lay_out(YES); settle();
+    CHECK([lists[0] layer].speed == 1 && !out_of_place(lists[0]), "a turn during a swipe doesn't leave pages stopped");
+    cylinder_apply_in_session(@"Cube"); CHECK(![gScroll.layer valueForKey:@"cylStateTurned"] || ![gScroll.layer valueForKey:@"cylState"], "another effect replaces both");
+    lay_out(NO); cylinder_apply_in_session(@"Cube");
+    CHECK(cylinder_stop_in_session() && ![gScroll.layer valueForKey:@"cylState"] && ![gScroll.layer valueForKey:@"cylStateTurned"] && gFolder.iconVisibilityHandling == 1, "turning off removes both");
+    int left = 0; for (UIView *l in lists) for (UIView *v in l.subviews) left += v.layer.animationKeys.count + ([v.layer valueForKey:key] != nil);
+    CHECK(left == 0, "and leaves nothing (%d)", left);
 }
 
 static void test(void)
@@ -270,7 +338,7 @@ static void test(void)
         CHECK([cylinder_effect_summary(@"rweichler/Cube (inside)\nrweichler/Spin") isEqual:@"Cube (inside) + Spin"], "are named together");
     }
 
-    if (!part || atoi(part) == 3) test_changes(p0);
+    if (!part || atoi(part) == 3) { test_changes(p0); test_two_pages(); }
     printf(gFailures ? "%d FAILED\n" : "all passed\n", gFailures);
     exit(gFailures != 0);
 }

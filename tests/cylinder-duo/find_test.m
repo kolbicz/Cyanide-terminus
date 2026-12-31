@@ -45,6 +45,7 @@ bool r_msg2_main_struct_ret(uint64_t o, const char *s, void *out, size_t n, cons
 uint64_t r_msg2_main_retained(uint64_t o, const char *s) { uint64_t v = r_msg2(o, s, 0, 0, 0, 0); if (v) r_msg2(v, "retain", 0, 0, 0, 0); return v; }
 bool r_responds(uint64_t o, const char *s) { return r_msg2(o, "respondsToSelector:", r_sel(s), 0, 0, 0) & 0xff; }
 void r_release(uint64_t o) { r_msg2(o, "release", 0, 0, 0, 0); }
+bool r_read_nsstring(uint64_t s, char *out, size_t n) { return s && [(__bridge NSString *)(void *)s getCString:out maxLength:n encoding:NSUTF8StringEncoding]; }
 uint64_t r_nsstr_retained(const char *s) { return (uint64_t)CFBridgingRetain([[NSString alloc] initWithUTF8String:s]); }
 void log_user(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 void log_write(const char *msg) { (void)msg; }
