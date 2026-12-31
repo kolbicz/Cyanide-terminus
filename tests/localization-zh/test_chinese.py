@@ -29,7 +29,7 @@ UNTRANSLATED = {
 # Literals the scan finds that are not copy: names, identifiers, sample values,
 # code, licence text, and status-bar text the user picks a language for.
 NOT_COPY = {
-    "Cyanide", "Cyanide %@", "Terminus", "Menlo", "San Francisco", "New York", "iPhone", "iPad",
+    "Cyanide", "Cyanide %@", "Terminus", "JINSB", "Menlo", "San Francisco", "New York", "iPhone", "iPad",
     "HH:mm", "English", "Lunar --", "CPU", "CrashReporter", "Library/Caches", "PID %d", "tmp",
     "https://example.com/packages.json",
     # Its last argument is optional text; two patterns cover both forms.

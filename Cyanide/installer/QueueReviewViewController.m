@@ -466,7 +466,8 @@ static BOOL QueuePackageIsHideHomeBar(Package *pkg)
     UIColor *queueIconColor = (s == QueueReviewSectionReApply) ? UIColor.tertiaryLabelColor : CYSpectrumColor((NSUInteger)indexPath.row);
     cell.imageView.image = CYIconBadgeImage(pkg.symbolName, queueIconColor, 32.0);
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    cell.accessoryView = [self canApplyAlone:pkg] ? [self applyAloneAccessoryForPackage:pkg] : nil;
+    cell.accessoryView = [self canApplyAlone:pkg] ? [self applyAloneAccessoryForPackage:pkg]
+                                                    : CYAccessoryWithJinsbPill(pkg.isJinsb, nil);
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }

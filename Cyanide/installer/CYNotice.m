@@ -173,6 +173,29 @@ void CYShowNotice(UITableView *table, NSString *text)
         [table setContentOffset:CGPointMake(table.contentOffset.x, -table.adjustedContentInset.top) animated:YES];
 }
 
+static void CYWarnJinsb(UIViewController *screen, NSString *title, NSString *message, NSString *accept, void (^proceed)(void))
+{
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:accept style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) { proceed(); }]];
+    // A source has to be loaded first; by then another tab or a sheet can be in front.
+    UIViewController *front = screen.tabBarController ?: screen;
+    while (front.presentedViewController && !front.presentedViewController.isBeingDismissed) front = front.presentedViewController;
+    [front presentViewController:alert animated:YES completion:nil];
+}
+
+void CYWarnJinsbSource(UIViewController *screen, NSString *name, void (^proceed)(void))
+{
+    NSString *text = CyanideLocalized(@"%@ is a JINSB repository.\n\nJINSB tweak support for Cyanide is still in development. Using tweaks from this source may cause issues such as Springboard crashes, as well as break functionality of other tweaks. Use with caution!\n\nProceed?");
+    CYWarnJinsb(screen, @"JINSB Repository", [NSString stringWithFormat:text, name], @"Add", proceed);
+}
+
+void CYWarnJinsbTweak(UIViewController *screen, NSString *name, NSString *accept, void (^proceed)(void))
+{
+    NSString *text = CyanideLocalized(@"%@ is a JINSB tweak.\n\nJINSB tweak support for Cyanide is still in development. Using this tweak may cause issues such as Springboard crashes, as well as break functionality of other tweaks. Use with caution!\n\nProceed?");
+    CYWarnJinsb(screen, @"JINSB Tweak", [NSString stringWithFormat:text, name], accept, proceed);
+}
+
 @implementation CYToolTableViewController
 
 - (void)setStatus:(NSString *)status

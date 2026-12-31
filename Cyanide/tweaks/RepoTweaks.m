@@ -4,6 +4,7 @@
 
 #import <JavaScriptCore/JavaScriptCore.h>
 #import "RepoTweaks.h"
+#import "jinsb.h"
 #import "QuickLoader.h"
 #import "remote_objc.h"
 #import "../TaskRop/RemoteCall.h"
@@ -348,6 +349,47 @@ static BOOL repotweaks_seed_default_values_for_script(NSUserDefaults *d, NSStrin
     return changed;
 }
 
+void repotweaks_param_add_details(NSMutableDictionary *param, NSArray<NSString *> *parts) {
+    if (parts.count < 5) return;
+    NSString *type = param[@"type"];
+    if ([type isEqualToString:@"slider"] || [type isEqualToString:@"number"]) {
+        // "min-max", where either can be negative.
+        NSScanner *scanner = [NSScanner scannerWithString:parts[4]];
+        double min = 0, max = 0;
+        if ([scanner scanDouble:&min] && [scanner scanString:@"-" intoString:NULL] && [scanner scanDouble:&max]) {
+            param[@"min"] = @(min);
+            param[@"max"] = @(max);
+        }
+        if (parts.count >= 6) param[@"step"] = @([parts[5] doubleValue]);
+    } else if ([type isEqualToString:@"choice"]) {
+        id options = [NSJSONSerialization JSONObjectWithData:[parts[4] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        if ([options isKindOfClass:NSArray.class]) param[@"options"] = options;
+    }
+}
+
+NSString *repotweaks_param_slider_text(NSDictionary *param, float value) {
+    double step = [param[@"step"] doubleValue], min = [param[@"min"] doubleValue];
+    return [NSString stringWithFormat:@"%.2f", step > 0 ? min + round((value - min) / step) * step : value];
+}
+
+UIButton *repotweaks_param_choice_button(NSDictionary *param, NSString *value, void (^pick)(NSString *option)) {
+    NSMutableArray<UIAction *> *items = [NSMutableArray array];
+    for (NSString *option in param[@"options"]) {
+        UIAction *item = [UIAction actionWithTitle:option image:nil identifier:nil handler:^(UIAction *action) { pick(option); }];
+        if ([option isEqualToString:value]) item.state = UIMenuElementStateOn;
+        [items addObject:item];
+    }
+    UIButtonConfiguration *look = UIButtonConfiguration.plainButtonConfiguration;
+    look.title = value;
+    UIButton *button = [UIButton buttonWithConfiguration:look primaryAction:nil];
+    button.menu = [UIMenu menuWithChildren:items];
+    button.showsMenuAsPrimaryAction = YES;
+    button.changesSelectionAsPrimaryAction = items.count > 0;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
+    button.frame = CGRectMake(0, 0, 170, 34);
+    return button;
+}
+
 static BOOL repotweaks_content_type_matches(NSHTTPURLResponse *response, NSArray<NSString *> *allowedPrefixes) {
     if (![response isKindOfClass:NSHTTPURLResponse.class]) return YES;
     NSString *contentType = response.allHeaderFields[@"Content-Type"];
@@ -478,7 +520,7 @@ static void repotweaks_bounded_fetch(NSURLRequest *request, NSTimeInterval timeo
     [session finishTasksAndInvalidate];
 }
 
-static NSDictionary *repotweaks_sanitized_tweak(id raw, NSString **errorMessage) {
+static NSDictionary *repotweaks_sanitized_tweak(id raw, BOOL jinsb, NSString **errorMessage) {
     if (![raw isKindOfClass:NSDictionary.class]) {
         if (errorMessage) *errorMessage = @"Repo tweak entry is not an object.";
         return nil;
@@ -515,18 +557,27 @@ static NSDictionary *repotweaks_sanitized_tweak(id raw, NSString **errorMessage)
     if (compatibilityNote.length > 0) out[@"compatibilityNote"] = compatibilityNote;
     NSString *unsupportedMessage = repotweaks_string_or_empty(dict[@"unsupportedMessage"]);
     if (unsupportedMessage.length > 0) out[@"unsupportedMessage"] = unsupportedMessage;
+    // A checksum marks a jinsb package from here on, so another source's own
+    // "sha256" is left out.
+    if (jinsb) {
+        out[@"sha256"] = dict[@"sha256"];
+        out[@"only"] = repotweaks_string_or_empty(dict[@"only"]);
+    }
     return out;
 }
 
-static NSDictionary *repotweaks_sanitized_repo(id raw, NSString **errorMessage) {
+static NSDictionary *repotweaks_sanitized_repo(id raw, NSString *repoURL, NSString **errorMessage) {
     if (![raw isKindOfClass:NSDictionary.class]) {
         if (errorMessage) *errorMessage = @"Repository JSON root must be an object.";
         return nil;
     }
     NSDictionary *dict = (NSDictionary *)raw;
-    id rawTweaks = dict[@"tweaks"];
+    // A jinsb source lists "packages" and calls itself "name".
+    BOOL jinsb = !dict[@"tweaks"] && [dict[@"packages"] isKindOfClass:NSArray.class];
+    id rawTweaks = jinsb ? jinsb_tweaks_from_packages(dict[@"packages"], repoURL) : dict[@"tweaks"];
+    NSString *repoName = repotweaks_string_or_empty(dict[jinsb ? @"name" : @"repoName"]);
     if (![rawTweaks isKindOfClass:NSArray.class]) {
-        if (errorMessage) *errorMessage = @"Repository JSON must include a tweaks array.";
+        if (errorMessage) *errorMessage = @"Repository JSON must include a tweaks or packages array.";
         return nil;
     }
 
@@ -539,7 +590,7 @@ static NSDictionary *repotweaks_sanitized_repo(id raw, NSString **errorMessage) 
             continue;
         }
         NSString *entryError = nil;
-        NSDictionary *tweak = repotweaks_sanitized_tweak(rawTweak, &entryError);
+        NSDictionary *tweak = repotweaks_sanitized_tweak(rawTweak, jinsb, &entryError);
         if (tweak) {
             NSString *tweakID = tweak[@"id"];
             if ([seenIDs containsObject:tweakID]) {
@@ -562,7 +613,7 @@ static NSDictionary *repotweaks_sanitized_repo(id raw, NSString **errorMessage) 
     }
 
     return @{
-        @"repoName": repotweaks_string_or_empty(dict[@"repoName"]).length ? repotweaks_string_or_empty(dict[@"repoName"]) : @"Repository",
+        @"repoName": repoName.length ? repoName : @"Repository",
         @"author": repotweaks_string_or_empty(dict[@"author"]),
         @"tweaks": tweaks,
     };
@@ -981,6 +1032,10 @@ bool repotweaks_apply_in_session(void) {
             NSString *scriptKey = repotweaks_script_defaults_key(url, tweakID);
             NSString *rawJsCode = [d stringForKey:scriptKey];
             if (rawJsCode.length == 0) continue;
+            if (jinsb_is_script(rawJsCode)) {
+                log_user("[RepoTweaks] %s is a jinsb script: install it from Packages to run it.\n", tweakID.UTF8String);
+                continue;
+            }
             if (!repotweaks_cached_script_is_current(url, tweakID)) {
                 // The feed moved on but the new script didn't download: don't
                 // run the old code under the new entry.
@@ -1171,7 +1226,13 @@ BOOL repotweaks_last_refresh_failed(NSString *repoURL) {
     return repoURL && [repotweaks_failed_urls() containsObject:repoURL];
 }
 
-static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing,
+static BOOL repotweaks_lists_jinsb(NSDictionary *repo) {
+    NSArray *tweaks = [repo isKindOfClass:NSDictionary.class] && [repo[@"tweaks"] isKindOfClass:NSArray.class] ? repo[@"tweaks"] : nil;
+    NSDictionary *tweak = tweaks.firstObject;
+    return [tweak isKindOfClass:NSDictionary.class] && tweak[@"sha256"] != nil;
+}
+
+static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing, void (^confirmJinsb)(NSString *repoName, dispatch_block_t add),
                                   void (^completion)(BOOL success, NSString *message)) {
     uint64_t fetchGeneration = repotweaks_is_https_url(repoURL) ? repotweaks_begin_fetch_generation(repoURL) : 0;
     void (^finish)(BOOL, NSString *) = ^(BOOL success, NSString *message) {
@@ -1228,7 +1289,7 @@ static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing,
         NSError *jsonErr = nil;
         id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
         NSString *validationError = nil;
-        NSDictionary *sanitized = repotweaks_sanitized_repo(json, &validationError);
+        NSDictionary *sanitized = repotweaks_sanitized_repo(json, repoURL, &validationError);
         if (!sanitized) {
             finish(NO, validationError ?: jsonErr.localizedDescription ?: @"Invalid JSON.");
             return;
@@ -1237,7 +1298,7 @@ static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing,
         // Persist on main: source add/delete and the other refreshes (refresh
         // all runs them in parallel) read-modify-write the same defaults
         // dictionaries, so serialize them all there.
-        dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_block_t store = ^{
             if (!repotweaks_fetch_generation_is_current(repoURL, fetchGeneration)) {
                 finish(NO, kRepoTweaksSupersededMessage);
                 return;
@@ -1364,22 +1425,37 @@ static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing,
                 }
                 finish(scriptsOK, scriptsOK ? @"Refreshed." : @"Refreshed, but one or more scripts failed to download.");
             });
+        };
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL isNew = ![repotweaks_saved_urls(NSUserDefaults.standardUserDefaults) containsObject:repoURL];
+            if (addIfMissing && isNew && confirmJinsb && repotweaks_lists_jinsb(sanitized)) confirmJinsb(sanitized[@"repoName"], store);
+            else store();
         });
     });
 }
 
 void repotweaks_refresh_repo(NSString *repoURL, void (^completion)(BOOL success, NSString *message)) {
-    repotweaks_fetch_repo(repoURL, NO, completion);
+    repotweaks_fetch_repo(repoURL, NO, nil, completion);
 }
 
-void repotweaks_add_repo(NSString *repoURL, void (^completion)(BOOL success, NSString *message)) {
-    repotweaks_fetch_repo(repoURL, YES, completion);
+void repotweaks_add_repo(NSString *repoURL, void (^confirmJinsb)(NSString *repoName, dispatch_block_t add),
+                         void (^completion)(BOOL success, NSString *message)) {
+    repotweaks_fetch_repo(repoURL, YES, confirmJinsb, completion);
 }
 
 void repotweaks_download_script(NSString *repoURL, NSString *tweakId, NSString *scriptURL, void (^completion)(BOOL success)) {
     repotweaks_download_script_capped(repoURL, tweakId, scriptURL, kRepoTweaksMaxScriptBytes, 0, ^(BOOL success, NSUInteger bytes) {
         if (completion) completion(success);
     });
+}
+
+static NSDictionary *repotweaks_cached_tweak(NSUserDefaults *d, NSString *repoURL, NSString *tweakId) {
+    NSDictionary *repo = repotweaks_saved_caches(d)[repoURL];
+    NSArray *tweaks = [repo isKindOfClass:NSDictionary.class] && [repo[@"tweaks"] isKindOfClass:NSArray.class] ? repo[@"tweaks"] : @[];
+    for (NSDictionary *tweak in tweaks) {
+        if ([tweak isKindOfClass:NSDictionary.class] && [repotweaks_string_or_empty(tweak[@"id"]) isEqualToString:tweakId]) return tweak;
+    }
+    return nil;
 }
 
 // A finished script download may still be stored: its source is still saved,
@@ -1391,13 +1467,7 @@ static BOOL repotweaks_script_download_is_current(NSUserDefaults *d, NSString *r
                                                   NSString *scriptURL, uint64_t fetchGeneration) {
     if (![repotweaks_saved_urls(d) containsObject:repoURL]) return NO;
     if (fetchGeneration && !repotweaks_fetch_generation_is_current(repoURL, fetchGeneration)) return NO;
-    NSDictionary *repo = repotweaks_saved_caches(d)[repoURL];
-    NSArray *tweaks = [repo isKindOfClass:NSDictionary.class] && [repo[@"tweaks"] isKindOfClass:NSArray.class] ? repo[@"tweaks"] : @[];
-    for (NSDictionary *tweak in tweaks) {
-        if (![tweak isKindOfClass:NSDictionary.class] || ![repotweaks_string_or_empty(tweak[@"id"]) isEqualToString:tweakId]) continue;
-        return [repotweaks_string_or_empty(tweak[@"scriptURL"]) isEqualToString:scriptURL];
-    }
-    return NO;
+    return [repotweaks_string_or_empty(repotweaks_cached_tweak(d, repoURL, tweakId)[@"scriptURL"]) isEqualToString:scriptURL];
 }
 
 // Completion runs on main; bytes is the stored script's size (0 on failure).
@@ -1422,6 +1492,9 @@ static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweak
         finish(NO);
         return;
     }
+    // Set for a jinsb package: a JSON file with the script inside.
+    NSDictionary *package = repotweaks_cached_tweak(NSUserDefaults.standardUserDefaults, repoURL, tweakId);
+    if (!package[@"sha256"]) package = nil;
 
     repotweaks_bounded_fetch(request, 20.0, maxBytes, ^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || !data) {
@@ -1435,7 +1508,8 @@ static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweak
                 finish(NO);
                 return;
             }
-            if (!repotweaks_content_type_matches(http, @[@"application/javascript", @"text/javascript", @"application/x-javascript", @"text/plain"])) {
+            if (!repotweaks_content_type_matches(http, package ? @[@"application/json", @"text/json", @"text/plain"]
+                                                               : @[@"application/javascript", @"text/javascript", @"application/x-javascript", @"text/plain"])) {
                 finish(NO);
                 return;
             }
@@ -1444,7 +1518,10 @@ static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweak
             finish(NO);
             return;
         }
-        NSString *jsCode = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        NSString *jsCode = nil, *packageError = nil;
+        if (package) jsCode = jinsb_script_from_package(data, package, &packageError);
+        else jsCode = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        if (packageError) log_user("[RepoTweaks] Can't use the package of %s: %s\n", tweakId.UTF8String, packageError.UTF8String);
         if (jsCode.length == 0) {
             finish(NO);
             return;
@@ -1635,9 +1712,16 @@ NSString *repotweaks_compatibility_note(NSDictionary *tweak)
     return nil;
 }
 
+BOOL repotweaks_repo_is_jinsb(NSString *repoURL)
+{
+    return repoURL.length && repotweaks_lists_jinsb(repotweaks_saved_caches(NSUserDefaults.standardUserDefaults)[repoURL]);
+}
+
 NSString *repotweaks_unsupported_reason(NSDictionary *tweak)
 {
     if (![tweak isKindOfClass:NSDictionary.class]) return nil;
+    NSString *wrongDevice = jinsb_wrong_device_reason(tweak[@"only"]);
+    if (wrongDevice) return wrongDevice;
     NSString *current = repotweaks_current_ios_version_string();
     NSString *minIOS = repotweaks_string_or_empty(tweak[@"minIOS"]);
     NSString *maxIOS = repotweaks_string_or_empty(tweak[@"maxIOS"]);

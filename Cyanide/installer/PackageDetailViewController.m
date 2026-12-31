@@ -142,14 +142,7 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
             @"label": label.length ? label : varName,
             @"default": defValue,
         } mutableCopy];
-        if (parts.count >= 5 && ([type isEqualToString:@"slider"] || [type isEqualToString:@"number"])) {
-            NSString *range = [pkgdetail_string_or_empty(parts[4]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-            NSArray *rangeParts = [range componentsSeparatedByString:@"-"];
-            if (rangeParts.count == 2) {
-                param[@"min"] = rangeParts[0];
-                param[@"max"] = rangeParts[1];
-            }
-        }
+        repotweaks_param_add_details(param, parts);
         if (!self.repoValues[varName]) self.repoValues[varName] = defValue ?: @"";
         [params addObject:param];
     }
@@ -414,6 +407,14 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
                          background:[UIColor.systemRedColor colorWithAlphaComponent:0.16]
                           textColor:UIColor.systemRedColor];
     }
+    if (self.package.isJinsb) {
+        UIView *jinsb = [self badgeWithText:@"JINSB"
+                                 background:[UIColor.systemYellowColor colorWithAlphaComponent:0.22]
+                                  textColor:CYJinsbTextColor()];
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:badge ? @[ jinsb, badge ] : @[ jinsb ]];
+        row.spacing = 6.0;
+        badge = row;
+    }
     if (badge) {
         badge.translatesAutoresizingMaskIntoConstraints = NO;
         [header addSubview:badge];
@@ -643,6 +644,14 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
                  self.package.name.UTF8String);
     } else {
         if ([self presentQueueConflictIfNeededForIntent:PackageQueueIntentInstall]) return;
+        if (self.package.jinsbTweakName) {
+            Package *package = self.package;
+            CYWarnJinsbTweak(self, package.jinsbTweakName, [self isRepoTweakPackage] ? @"Install" : @"Activate", ^{
+                log_user("[INSTALLER] Pending JINSB tweak: %s\n", package.name.UTF8String);
+                [[PackageQueue sharedQueue] queueIntent:PackageQueueIntentInstall forPackage:package];
+            });
+            return;
+        }
         log_user("[INSTALLER] Pending %s: %s\n",
                  [self isRepoTweakPackage] ? "install" : "activation",
                  self.package.name.UTF8String);
@@ -702,6 +711,7 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
                                                    reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.textLabel.text = pkgdetail_string_or_empty(param[@"label"]);
+    cell.textLabel.numberOfLines = 0;
 
     NSString *varName = pkgdetail_string_or_empty(param[@"varName"]);
     NSString *type = pkgdetail_string_or_empty(param[@"type"]);
@@ -742,6 +752,14 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
             saveValues();
         }] forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = sw;
+        return cell;
+    }
+
+    if ([type isEqualToString:@"choice"]) {
+        cell.accessoryView = repotweaks_param_choice_button(param, currentValue, ^(NSString *option) {
+            weakSelf.repoValues[varName] = option;
+            saveValues();
+        });
         return cell;
     }
 
@@ -810,9 +828,8 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
                                                     forAxis:UILayoutConstraintAxisHorizontal];
 
         void (^updateLabel)(float) = ^(float value) {
-            valueLabel.text = fabs(value - defVal) < 0.01
-                ? [NSString stringWithFormat:@"%.2f (Def)", value]
-                : [NSString stringWithFormat:@"%.2f", value];
+            NSString *text = repotweaks_param_slider_text(param, value);
+            valueLabel.text = fabs(text.floatValue - defVal) < 0.01 ? [text stringByAppendingString:@" (Def)"] : text;
         };
         updateLabel(slider.value);
 
@@ -826,7 +843,7 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
         [slider addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
             UISlider *control = (UISlider *)action.sender;
             if (![control isKindOfClass:UISlider.class]) return;
-            weakSelf.repoValues[varName] = [NSString stringWithFormat:@"%.2f", control.value];
+            weakSelf.repoValues[varName] = repotweaks_param_slider_text(param, control.value);
             saveValues();
         }] forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
         cell.accessoryView = stack;

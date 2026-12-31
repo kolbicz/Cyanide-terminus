@@ -6,6 +6,7 @@
 
 #import "QuickLoader.h"
 #import "RepoTweaks.h"
+#import "jinsb.h"
 #import "remote_objc.h"
 #import "../TaskRop/RemoteCall.h"
 #import "../SettingsViewController.h"
@@ -85,6 +86,8 @@ static NSString *quickloader_js_number_literal(NSString *value) {
 static NSString * const kQuickLoaderSourceRepoURLKey = @"QuickLoaderSourceRepoURL";
 static NSString * const kQuickLoaderSourceTweakIDKey = @"QuickLoaderSourceTweakID";
 
+static bool quickloader_stop_timers(void);
+
 static NSString *quickloader_compiled_script_for_raw_script(NSString *rawScript,
                                                             NSMutableDictionary *values) {
     if (![rawScript isKindOfClass:NSString.class] || rawScript.length == 0) return nil;
@@ -123,6 +126,8 @@ static NSString *quickloader_compiled_script_for_raw_script(NSString *rawScript,
         }
     }
 
+    // A jinsb script gets its settings from jinsb_apply_in_session.
+    if (jinsb_is_script(rawScript)) return rawScript;
     [finalScript appendString:@"// --------------------------------------\n\n"];
     [finalScript appendString:rawScript];
     return finalScript;
@@ -205,7 +210,9 @@ void quickloader_clear_repo_tweak_if_matches(NSString *repoURL, NSString *tweakI
     if (activeMatch) {
         // Stop before removing the ownership keys. Otherwise a running timer
         // can keep executing an orphaned script after the source disappears.
-        quickloader_stop_in_session();
+        // A jinsb script in SpringBoard is stopped by the next Apply
+        // (settings_tweak_runs_though_off): there is no session to use here.
+        quickloader_stop_timers();
         [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
         settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
     }
@@ -520,6 +527,11 @@ bool quickloader_apply_in_session() {
         } else {
             log_user("[QuickLoader] Executing user-provided JS file...\n");
         }
+        if (jinsb_is_script(savedJS)) {
+            if (quickloader_has_active_timers()) quickloader_stop_timers();
+            return jinsb_apply_in_session(savedJS, savedValues);
+        }
+        if (jinsb_is_running()) jinsb_stop_in_session();
         return quickloader_run_js_string(savedJS);
     } else {
         log_user("[QuickLoader] No JS file loaded.\n");
@@ -757,6 +769,11 @@ void quickloader_request_stop(void) {
 }
 
 bool quickloader_stop_in_session(void) {
+    bool stopped = quickloader_stop_timers();
+    return (!jinsb_is_running() || jinsb_stop_in_session()) && stopped;
+}
+
+static bool quickloader_stop_timers(void) {
     //Order timers to stop
     quickloader_set_shutting_down(YES);
     uint64_t stopGeneration = quickloader_current_generation();

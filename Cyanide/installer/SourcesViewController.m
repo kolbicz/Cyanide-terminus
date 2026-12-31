@@ -6,6 +6,7 @@
 #import "SourcesViewController.h"
 #import "../Localization/CyanideLanguage.h"
 #import "CYIconBadge.h"
+#import "CYNotice.h"
 #import "JSTweakDocsViewController.h"
 #import "CategoryPackagesViewController.h"
 #import "Package.h"
@@ -277,7 +278,7 @@ static UIColor *category_color(NSString *cat)
         pill.layer.cornerRadius = f.size.height / 2.0;
         pill.layer.cornerCurve = kCACornerCurveContinuous;
         pill.layer.masksToBounds = YES;
-        cell.accessoryView = pill;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, pill);
     } else if (unsupportedReason.length > 0) {
         UILabel *pill = [[UILabel alloc] init];
         pill.text = @"UNSUPPORTED";
@@ -293,7 +294,7 @@ static UIColor *category_color(NSString *cat)
         pill.layer.cornerRadius = f.size.height / 2.0;
         pill.layer.cornerCurve = kCACornerCurveContinuous;
         pill.layer.masksToBounds = YES;
-        cell.accessoryView = pill;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, pill);
     } else if (sources_tweak_has_update(self.repoURL, tweak)) {
         UILabel *pill = [[UILabel alloc] init];
         pill.text = @"UPDATE";
@@ -309,9 +310,9 @@ static UIColor *category_color(NSString *cat)
         pill.layer.cornerRadius = f.size.height / 2.0;
         pill.layer.cornerCurve = kCACornerCurveContinuous;
         pill.layer.masksToBounds = YES;
-        cell.accessoryView = pill;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, pill);
     } else {
-        cell.accessoryView = nil;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, nil);
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
     return cell;
@@ -550,7 +551,7 @@ static UIColor *category_color(NSString *cat)
     }];
     [alert addAction:[UIAlertAction actionWithTitle:@"Add" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
         NSString *url = alert.textFields.firstObject.text ?: @"";
-        repotweaks_add_repo(url, ^(BOOL success, NSString *message) {
+        repotweaks_add_repo(url, ^(NSString *repoName, dispatch_block_t add) { CYWarnJinsbSource(self, repoName, add); }, ^(BOOL success, NSString *message) {
             [self reloadSources];
             [[NSNotificationCenter defaultCenter]
                 postNotificationName:RepoTweaksDidRefreshNotification
@@ -688,7 +689,8 @@ static UIColor *category_color(NSString *cat)
     NSString *author = sources_string_or_empty(repo[@"author"]);
 
     UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
-    config.image = CYIconBadgeImage(@"tray.and.arrow.down.fill", UIColor.systemGreenColor, 32.0);
+    config.image = CYIconBadgeImage(@"tray.and.arrow.down.fill",
+                                    repotweaks_repo_is_jinsb(url) ? UIColor.systemYellowColor : UIColor.systemGreenColor, 32.0);
     config.imageProperties.reservedLayoutSize = CGSizeMake(32.0, 32.0);
     config.imageProperties.maximumSize = CGSizeMake(32.0, 32.0);
     config.imageToTextPadding = 12.0;

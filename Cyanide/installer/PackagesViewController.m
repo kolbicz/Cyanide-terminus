@@ -255,7 +255,7 @@ static NSString * const kSearchCellID = @"SearchPkgCell";
         pill.layer.cornerRadius = f.size.height / 2.0;
         pill.layer.cornerCurve = kCACornerCurveContinuous;
         pill.layer.masksToBounds = YES;
-        cell.accessoryView = pill;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, pill);
     } else if (unsupported) {
         UILabel *pill = [[UILabel alloc] init];
         pill.text = [pkg.category isEqualToString:@"In Development"] ? @"DISABLED" : @"UNSUPPORTED";
@@ -271,9 +271,9 @@ static NSString * const kSearchCellID = @"SearchPkgCell";
         pill.layer.cornerRadius = f.size.height / 2.0;
         pill.layer.cornerCurve = kCACornerCurveContinuous;
         pill.layer.masksToBounds = YES;
-        cell.accessoryView = pill;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, pill);
     } else {
-        cell.accessoryView = nil;
+        cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, nil);
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
     return cell;

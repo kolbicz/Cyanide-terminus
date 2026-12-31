@@ -9,6 +9,7 @@
 #import "../LogTextView.h"
 #import "../tweaks/QuickLoader.h"
 #import "../tweaks/RepoTweaks.h"
+#import "../tweaks/jinsb.h"
 #import <math.h>
 
 @interface Package ()
@@ -121,6 +122,20 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
 - (BOOL)repoTweakUsesQuickLoader
 {
     return self.kind == PackageInstallKindRepoTweak && self.repoNativeEnabledKey.length == 0;
+}
+
+- (BOOL)isJinsb
+{
+    return self.kind == PackageInstallKindRepoTweak && repotweaks_repo_is_jinsb(self.repoURL);
+}
+
+- (NSString *)jinsbTweakName
+{
+    if (self.isJinsb) return self.name;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (![self.enabledKey isEqualToString:kSettingsQuickLoaderEnabled] ||
+        !jinsb_is_script([d stringForKey:@"QuickLoaderSavedJS"])) return nil;
+    return [d stringForKey:@"QuickLoaderSourceScriptName"] ?: self.name;
 }
 
 - (void)syncRepoTweakOptionsToNativeSettings

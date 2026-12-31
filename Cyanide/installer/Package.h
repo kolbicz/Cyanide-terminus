@@ -43,6 +43,10 @@ typedef NS_ENUM(NSInteger, PackageInstallKind) {
 @property (nonatomic, readonly, copy, nullable) NSString *repoName;
 @property (nonatomic, readonly, copy, nullable) NSString *repoNativeEnabledKey;
 @property (nonatomic, readonly, assign) BOOL repoTweakUsesQuickLoader;
+@property (nonatomic, readonly, assign) BOOL isJinsb;
+// The jinsb tweak that installing this activates: itself, or the script loaded
+// in QuickLoader. nil if it isn't one.
+@property (nonatomic, readonly, copy, nullable) NSString *jinsbTweakName;
 
 // SettingsSection enum value that corresponds to this package's bundle in the
 // Settings tab. NSIntegerMax means the package has no Settings bundle

@@ -6,7 +6,7 @@
 #define RepoTweaks_h
 
 #import <stdbool.h>
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 // User switch for the whole repo feature (Settings > Launch Options): the
 // Sources tab, repo packages, background source refresh, and running repo
@@ -23,7 +23,11 @@ bool repotweaks_apply_in_session(void);
 // the result is dropped and completion reports failure. Use
 // repotweaks_add_repo for a user-initiated Add Source. Completion runs on main.
 void repotweaks_refresh_repo(NSString *repoURL, void (^completion)(BOOL success, NSString *message));
-void repotweaks_add_repo(NSString *repoURL, void (^completion)(BOOL success, NSString *message));
+// `confirmJinsb` runs on main before a new jinsb source is saved, with the
+// source's name. The source is added once it calls `add`; if it never does,
+// nothing is saved and completion isn't called.
+void repotweaks_add_repo(NSString *repoURL, void (^confirmJinsb)(NSString *repoName, dispatch_block_t add),
+                         void (^completion)(BOOL success, NSString *message));
 void repotweaks_seed_default_repos(void);
 
 NSString *repotweaks_storage_key(NSString *repoURL, NSString *tweakId);
@@ -74,6 +78,14 @@ NSTimeInterval repotweaks_seen_timestamp(NSString *repoURL, NSString *tweakId);
 NSComparisonResult repotweaks_compare_versions(NSString *a, NSString *b);
 NSString *repotweaks_compatibility_note(NSDictionary *tweak);
 NSString *repotweaks_unsupported_reason(NSDictionary *tweak);
+// A source of jinsb packages; all of its tweaks are jinsb ones.
+BOOL repotweaks_repo_is_jinsb(NSString *repoURL);
+
+// What both option screens share for "@param:" lines (parts: the line split at "|").
+// Adds min, max and step to a slider or number, and options to a choice.
+void repotweaks_param_add_details(NSMutableDictionary *param, NSArray<NSString *> *parts);
+NSString *repotweaks_param_slider_text(NSDictionary *param, float value);
+UIButton *repotweaks_param_choice_button(NSDictionary *param, NSString *value, void (^pick)(NSString *option));
 
 extern NSString * const RepoTweaksDidRefreshNotification;
 

@@ -459,6 +459,7 @@ iOS/iPadOS 18.7.2 and 26.1. Later builds are outside this kernel exploit window.
 - [hotd0g](https://github.com/lostfnm/hotd0g) by Simon Münch (`lostfnm`): file access on iOS 27 without the exploit, taken from [WQ Files](https://github.com/kolbicz/WQFiles) (GPL-3.0-or-later).
 - [Cylinder](https://github.com/rweichler/cylinder) by Reed Weichler and [Cylinder-Reborn](https://github.com/ryannair05/Cylinder-Reborn) by Ryan Nair (MIT): the effect scripts Cylinder plays, by Beta382, cylgom, gertab, JGTweaks, KnifeOfPi, Qaanol, r_idn, rweichler, supermamon and ViktorX11. Playing them from the scroll position is an idea of [`ossieandco`](https://github.com/Ping-2o/lara-f2/pull/238) (lara-f2).
 - [Atria](https://github.com/ren7995/Atria) by `ren7995` (GPL-3.0), in the iOS 27 port from [jinsb](https://github.com/34306/jinsb) by [Huy Nguyen](https://github.com/34306): the home screen layout tweak Atria Lite is a port of. Its weather comes from [Open-Meteo](https://open-meteo.com).
+- [jinsb](https://github.com/34306/jinsb) by [Huy Nguyen](https://github.com/34306): the script interface and package format Cyanide runs jinsb tweaks with (its own implementation).
 - [Lua](https://www.lua.org) 5.5.1 by Lua.org, PUC-Rio (MIT): runs those scripts.
 - [Stasis](https://github.com/forcequitOS/Stasis) by `forcequitOS` (MIT, © 2025 Taj • forcequitOS), based on OTADisabler by `ichitaso`: the settings Block Updates uses on iOS 27.
 - [Facet](https://github.com/huami1314/Facet) by `huamidev`, which credits [Nugget](https://github.com/leminlimez/Nugget) by `leminlimez`: the setting names for Parallax and AirDrop for Everyone.
@@ -563,6 +564,20 @@ Cyanide includes two JavaScript tweak runners contributed by Iggy05:
   JavaScript tweaks from those sources. Cyanide seeds MinePlayer16's source at
   `https://raw.githubusercontent.com/MinePlayer16/MinePlayer16.github.io/refs/heads/main/repotweaks.json`
   by default.
+
+Both also take tweaks made for [jinsb](https://github.com/34306/jinsb):
+
+- Add a jinsb source like any other, for example
+  `https://raw.githubusercontent.com/Mr-P0tat00/jinsb-duobar/main/repo.json`
+  (DuoBar and TimeMover). A package is only used if its checksum matches.
+- QuickLoader opens a package's `.json` file, or a `.js` file whose first line
+  is `// @jinsb`.
+- These scripts run inside SpringBoard, so they go on after Cyanide is closed.
+  After a respring, apply again.
+- Cyanide can't replace SpringBoard's methods. `hook()` works for a view's
+  methods without arguments, such as `layoutSubviews`: the script's function
+  then runs twice a second. Other hooks are skipped, and the log says so.
+- One script runs at a time, whichever kind it is.
 
 Only run scripts and repositories you trust; JavaScript tweaks can call Cyanide
 RemoteCall helpers and may destabilize SpringBoard if the script is buggy.

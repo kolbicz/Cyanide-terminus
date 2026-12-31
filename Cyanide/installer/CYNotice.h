@@ -24,6 +24,11 @@ UITableViewCell *CYNoticeCell(NSString *text);
 // The same as a card above the first section; nil removes it.
 void CYShowNotice(UITableView *table, NSString *_Nullable text);
 
+// The warnings before a jinsb source is added or a jinsb tweak is activated.
+// `proceed` runs if the user accepts. `accept`: the button, in English.
+void CYWarnJinsbSource(UIViewController *screen, NSString *name, void (^proceed)(void));
+void CYWarnJinsbTweak(UIViewController *screen, NSString *name, NSString *accept, void (^proceed)(void));
+
 // A tool's screen: what it is doing or has done, or why it can't. Setting one
 // clears the other. `problem` shows itself as a notice at the top; `status` is
 // for the screen to place. Both in English, as everywhere.

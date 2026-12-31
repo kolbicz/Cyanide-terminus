@@ -18,6 +18,12 @@ UIImage *CYIconBadgeCached(NSString *style, NSString *_Nullable sfSymbol, UIColo
 UIColor *CYSpectrumColor(NSUInteger index);
 UIView *CYSectionHeaderView(NSString *title);
 
+// The yellow JINSB pill's text color; its background is systemYellow at 0.22.
+UIColor *CYJinsbTextColor(void);
+// A row's accessory view: the JINSB pill if `jinsb`, above the row's status
+// pill if it has one. Otherwise `status` as it is.
+UIView *_Nullable CYAccessoryWithJinsbPill(BOOL jinsb, UIView *_Nullable status);
+
 // A screen's main button: 50 pt high (kCYMainButtonHeight), a capsule, 17 pt
 // semibold. `floating`: over content that scrolls under it, so it is glass on
 // iOS 26 and later. While its action runs a CYFillBar can take its place.

@@ -6,6 +6,7 @@
 #import "CategoryPackagesViewController.h"
 #import "../Localization/CyanideLanguage.h"
 #import "CYIconBadge.h"
+#import "CYNotice.h"
 #import "PackageCatalog.h"
 #import "PackageDetailViewController.h"
 #import "PackageQueue.h"
@@ -204,7 +205,7 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
     config.directionalLayoutMargins = m;
     cell.contentConfiguration = config;
 
-    cell.accessoryView = [self accessoryViewForPackage:pkg];
+    cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, [self accessoryViewForPackage:pkg]);
     cell.accessoryType = cell.accessoryView ? UITableViewCellAccessoryNone : UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
@@ -322,8 +323,12 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
         if (isInstall && [self packageNeedsLiveWPVideoBeforeInstall:pkg]) { done(YES); [self navigateToSettingsSectionForPackage:pkg]; return; }
         if (isInstall && [self presentQueueConflictIfNeededForPackage:pkg intent:PackageQueueIntentInstall]) { done(YES); return; }
         if (isUninstall && [self presentQueueConflictIfNeededForPackage:pkg intent:PackageQueueIntentUninstall]) { done(YES); return; }
-        [q toggleForPackage:pkg];
         done(YES);
+        if (isInstall && pkg.jinsbTweakName) {
+            CYWarnJinsbTweak(self, pkg.jinsbTweakName, title, ^{ [q queueIntent:PackageQueueIntentInstall forPackage:pkg]; });
+            return;
+        }
+        [q toggleForPackage:pkg];
     }];
     action.backgroundColor = color;
     action.image = [UIImage systemImageNamed:symbol];

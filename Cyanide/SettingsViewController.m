@@ -74,6 +74,7 @@
 #import "tweaks/hide_home_bar.h"
 #import "tweaks/QuickLoader.h"
 #import "tweaks/RepoTweaks.h"
+#import "tweaks/jinsb.h"
 #import "tweaks/sb_materials.h"
 #import <CoreLocation/CoreLocation.h>
 #import <CoreMotion/CoreMotion.h>
@@ -1391,6 +1392,7 @@ static BOOL settings_cleanup_entry_has_runtime_state(NSUserDefaults *d,
     if (!entry) return NO;
     if (entry->isRunning && entry->isRunning()) return YES;
     if (entry->key && settings_tweak_is_applied(entry->key)) return YES;
+    if ([entry->key isEqualToString:kSettingsQuickLoaderEnabled] && jinsb_is_running()) return YES;
     (void)d;
     return NO;
 }
@@ -2506,12 +2508,23 @@ static void settings_stop_springboard_tweaks_locked(const char *reason,
     settings_forget_springboard_tweak_state_locked();
 }
 
+// Applied, and switched off since.
+static BOOL settings_tweak_runs_though_off(NSUserDefaults *d, NSString *key)
+{
+    // A jinsb script runs in SpringBoard until it is stopped, whatever became
+    // of the QuickLoader's switch, its script or that script's source.
+    if ([key isEqualToString:kSettingsQuickLoaderEnabled] && jinsb_is_running()) {
+        return ![d boolForKey:key] || (!repotweaks_sources_enabled() && quickloader_is_driven_by_repo_tweak());
+    }
+    return ![d boolForKey:key] && settings_tweak_is_applied(key);
+}
+
 static BOOL settings_disabled_applied_springboard_cleanup_needed(NSUserDefaults *d)
 {
     __block BOOL needed = NO;
     settings_each_springboard_cleanup_entry(^(const SettingsSpringBoardTweakCleanupEntry *entry) {
         if (needed || !entry->key || !entry->stop) return;
-        needed = ![d boolForKey:entry->key] && settings_tweak_is_applied(entry->key);
+        needed = settings_tweak_runs_though_off(d, entry->key);
     });
     return needed;
 }
@@ -2520,7 +2533,7 @@ static void settings_stop_disabled_applied_springboard_tweaks_locked(NSUserDefau
 {
     settings_each_springboard_cleanup_entry(^(const SettingsSpringBoardTweakCleanupEntry *entry) {
         if (!entry->key || !entry->stop) return;
-        if ([d boolForKey:entry->key] || !settings_tweak_is_applied(entry->key)) return;
+        if (!settings_tweak_runs_though_off(d, entry->key)) return;
         if (entry->requestStop) entry->requestStop();
         @try {
             bool stopped = g_springboard_rc_ready ? entry->stop(NO) : false;
@@ -16209,15 +16222,7 @@ BOOL settings_root_remove_xattr(NSString *path, const char *name, NSString **err
                         @"type": type, @"varName": varName, @"label": label, @"default": defValue
                     }];
 
-                    // extracting min-max values for slider
-                    if (parts.count >= 5 && ([type isEqualToString:@"slider"] || [type isEqualToString:@"number"])) {
-                        NSString *rangeStr = [parts[4] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-                        NSArray *rangeParts = [rangeStr componentsSeparatedByString:@"-"];
-                        if (rangeParts.count == 2) {
-                            paramDict[@"min"] = rangeParts[0];
-                            paramDict[@"max"] = rangeParts[1];
-                        }
-                    }
+                    repotweaks_param_add_details(paramDict, parts);
 
                     [params addObject:paramDict];
 
@@ -16250,6 +16255,7 @@ BOOL settings_root_remove_xattr(NSString *path, const char *name, NSString **err
         [rows addObject:@{ @"kind": @"ql-loaded",
                            @"title": filename,
                            @"subtitle": source,
+                           @"jinsb": @(jinsb_is_script(self.qlRawScript)),
                            @"enabled": @(enabled) }];
     } else {
         [rows addObject:@{ @"kind": @"ql-empty" }];
@@ -16264,8 +16270,9 @@ BOOL settings_root_remove_xattr(NSString *path, const char *name, NSString **err
                 @"title": param[@"label"],
                 @"default": param[@"default"]
             }];
-            if (param[@"min"]) rowDict[@"min"] = param[@"min"];
-            if (param[@"max"]) rowDict[@"max"] = param[@"max"];
+            for (NSString *detail in @[ @"min", @"max", @"step", @"options" ]) {
+                if (param[detail]) rowDict[detail] = param[detail];
+            }
             [rows addObject:rowDict];
         }
     }
@@ -20330,9 +20337,14 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
     // =========================================================================
     // QuickLoader (JS text filter)
     // =========================================================================
-    if ([ext isEqualToString:@"js"] || [ext isEqualToString:@"txt"]) {
+    if ([ext isEqualToString:@"js"] || [ext isEqualToString:@"txt"] || [ext isEqualToString:@"json"]) {
         NSError *err = nil;
         NSString *content = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:&err];
+        if (content && [ext isEqualToString:@"json"]) {
+            NSString *packageError = nil;
+            content = jinsb_script_from_package([content dataUsingEncoding:NSUTF8StringEncoding], nil, &packageError);
+            if (packageError) log_user("[QuickLoader] Can't use %s: %s\n", url.lastPathComponent.UTF8String, packageError.UTF8String);
+        }
 
         if (content) {
             self.qlScriptName = [url lastPathComponent];
@@ -20359,14 +20371,7 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
                             @"type": type, @"varName": varName, @"label": label, @"default": defValue
                         }];
 
-                        if (parts.count >= 5 && ([type isEqualToString:@"slider"] || [type isEqualToString:@"number"])) {
-                            NSString *rangeStr = [parts[4] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-                            NSArray *rangeParts = [rangeStr componentsSeparatedByString:@"-"];
-                            if (rangeParts.count == 2) {
-                                paramDict[@"min"] = rangeParts[0];
-                                paramDict[@"max"] = rangeParts[1];
-                            }
-                        }
+                        repotweaks_param_add_details(paramDict, parts);
 
                         [params addObject:paramDict];
                         self.qlValues[varName] = defValue;
@@ -20382,6 +20387,8 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
             quickloader_forget_previous_repo_owner(nil, nil);   // a local script takes the slot
             [d removeObjectForKey:@"QuickLoaderSourceRepoURL"];
             [d removeObjectForKey:@"QuickLoaderSourceTweakID"];
+            // Not just because the last script was on: activating a jinsb one asks first.
+            if (jinsb_is_script(content)) [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
             [d synchronize];
 
             // first auto injection and ui refresh
@@ -20500,6 +20507,8 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
 // ==========================================
 - (NSString *)compileQuickLoaderScript {
     if (!self.qlRawScript) return nil;
+    // A jinsb script gets its settings from jinsb_apply_in_session.
+    if (jinsb_is_script(self.qlRawScript)) return self.qlRawScript;
 
     NSMutableString *finalScript = [NSMutableString stringWithString:@"//Variables injected by Cyanide\n"];
     for (NSDictionary *param in self.qlParams) {
@@ -20522,30 +20531,8 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
 }
 
 - (void)applyQuickLoaderScript {
-    if (!self.qlRawScript) return;
-
-    NSMutableString *finalScript = [NSMutableString stringWithString:@"//Variables injected by Cyanide\n"];
-
-    //from UI values to JS variables
-    for (NSDictionary *param in self.qlParams) {
-        NSString *varName = param[@"varName"];
-        NSString *type = param[@"type"];
-        NSString *currentValue = settings_string_or_empty(self.qlValues[varName]);
-        if (!settings_js_identifier_valid(varName)) continue;
-
-        if ([type isEqualToString:@"switch"]) {
-            [finalScript appendFormat:@"var %@ = %@;\n", varName, [currentValue boolValue] ? @"true" : @"false"];
-        } else if ([type isEqualToString:@"text"] || [type isEqualToString:@"color"]) {
-            [finalScript appendFormat:@"var %@ = %@;\n", varName, settings_js_string_literal(currentValue)];
-        } else if ([type isEqualToString:@"slider"] || [type isEqualToString:@"number"]) {
-            [finalScript appendFormat:@"var %@ = %@;\n", varName, settings_js_number_literal(currentValue)];
-        }
-    }
-
-    [finalScript appendString:@"// --------------------------------------\n\n"];
-
-    //add original code
-    [finalScript appendString:self.qlRawScript];
+    NSString *finalScript = [self compileQuickLoaderScript];
+    if (!finalScript) return;
 
     //save for QuickLoader.m
     [[NSUserDefaults standardUserDefaults] setObject:finalScript forKey:@"QuickLoaderSavedJS"];
@@ -21723,6 +21710,7 @@ void cyanide_present_contact(UIViewController *host)
         m.top = 12.0; m.bottom = 12.0;
         config.directionalLayoutMargins = m;
         cell.contentConfiguration = config;
+        cell.accessoryView = CYAccessoryWithJinsbPill([row[@"jinsb"] boolValue], nil);
         return cell;
     }
 
@@ -21755,6 +21743,7 @@ void cyanide_present_contact(UIViewController *host)
         }
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.textLabel.text = row[@"title"];
+        cell.textLabel.numberOfLines = 0;
         // The cell is reused: drop the previous row's control. A colour well
         // sits in contentView (not accessoryView), so without this a new one
         // was stacked on top on every reload, and a row of another type kept
@@ -21806,6 +21795,15 @@ void cyanide_present_contact(UIViewController *host)
             [tf addAction:action forControlEvents:UIControlEventEditingChanged];
 
             cell.accessoryView = tf;
+        }
+        else if ([pType isEqualToString:@"choice"]) {
+            cell.accessoryView = repotweaks_param_choice_button(row, currentValue, ^(NSString *option) {
+                typeof(self) me = weakQL;
+                if (!me) return;
+                me.qlValues[varName] = option;
+                [[NSUserDefaults standardUserDefaults] setObject:me.qlValues forKey:@"QuickLoaderSourceValues"];
+                [me applyQuickLoaderScript];
+            });
         }
         else if ([pType isEqualToString:@"color"]) {
             UIColorWell *colorWell = [[UIColorWell alloc] init];
@@ -21859,11 +21857,8 @@ void cyanide_present_contact(UIViewController *host)
 
             //real-time text formatting
             void (^updateLabelText)(float) = ^(float value) {
-                if (fabs(value - defVal) < 0.01) {
-                    valLabel.text = [NSString stringWithFormat:@"%.2f (Def)", value];
-                } else {
-                    valLabel.text = [NSString stringWithFormat:@"%.2f", value];
-                }
+                NSString *text = repotweaks_param_slider_text(row, value);
+                valLabel.text = fabs(text.floatValue - defVal) < 0.01 ? [text stringByAppendingString:@" (Def)"] : text;
             };
 
             //initialize cell text
@@ -21884,7 +21879,7 @@ void cyanide_present_contact(UIViewController *host)
                 typeof(self) me = weakQL;
                 UISlider *control = (UISlider *)action.sender;
                 if (!me || ![control isKindOfClass:UISlider.class]) return;
-                me.qlValues[varName] = [NSString stringWithFormat:@"%.2f", control.value];
+                me.qlValues[varName] = repotweaks_param_slider_text(row, control.value);
                 [[NSUserDefaults standardUserDefaults] setObject:me.qlValues forKey:@"QuickLoaderSourceValues"];
                 [me applyQuickLoaderScript];
             }];
@@ -23750,10 +23745,10 @@ void cyanide_present_contact(UIViewController *host)
         NSString *action = row[@"action"];
         if ([action isEqualToString:@"quickloader-run-js"]) {
             // Opens the iOS Files App Picker to select a JS file
-            NSArray *types = @[UTTypeJavaScript.identifier, UTTypePlainText.identifier];
+            NSArray *types = @[UTTypeJavaScript.identifier, UTTypePlainText.identifier, UTTypeJSON.identifier];
             UIDocumentPickerViewController *dp = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:types inMode:UIDocumentPickerModeImport];
             // No mode of its own: the callback recognises this picker by the
-            // selected file's extension (js / txt).
+            // selected file's extension (js / txt, json for a jinsb package).
             settings_set_picker_mode(dp, nil);
             dp.delegate = self;
             [self presentViewController:dp animated:YES completion:nil];
@@ -23779,23 +23774,23 @@ void cyanide_present_contact(UIViewController *host)
             [self.tableView reloadData];
             [[NSNotificationCenter defaultCenter] postNotificationName:PackageQueueDidChangeNotification object:nil];
             return;
-        } else if ([action isEqualToString:@"quickloader-run-now"]) {
-            [self applyQuickLoaderScript];
+        } else if ([action isEqualToString:@"quickloader-run-now"] ||
+                   [action isEqualToString:@"quickloader-apply-dynamic"]) {
+            BOOL runNow = [action isEqualToString:@"quickloader-run-now"];
             NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-            [d setBool:YES forKey:kSettingsQuickLoaderEnabled];
-            settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
-            [d synchronize];
-            settings_run_pending_actions();
-            [self.tableView reloadData];
-            return;
-        } else if ([action isEqualToString:@"quickloader-apply-dynamic"]) {
-            [self applyQuickLoaderScript];
-            NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-            [d setBool:YES forKey:kSettingsQuickLoaderEnabled];
-            settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
-            [d synchronize];
-            [self.tableView reloadData];
-            [[NSNotificationCenter defaultCenter] postNotificationName:PackageQueueDidChangeNotification object:nil];
+            void (^activate)(void) = ^{
+                [self applyQuickLoaderScript];
+                [d setBool:YES forKey:kSettingsQuickLoaderEnabled];
+                settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
+                [d synchronize];
+                if (runNow) settings_run_pending_actions();
+                [self.tableView reloadData];
+                if (!runNow) [[NSNotificationCenter defaultCenter] postNotificationName:PackageQueueDidChangeNotification object:nil];
+            };
+            // Not again for one that is on already.
+            BOOL warn = jinsb_is_script(self.qlRawScript) && (runNow || ![d boolForKey:kSettingsQuickLoaderEnabled]);
+            if (warn) CYWarnJinsbTweak(self, self.qlScriptName ?: @"QuickLoader", runNow ? @"Run Tweak" : @"Activate", activate);
+            else activate();
             return;
         }
         return;

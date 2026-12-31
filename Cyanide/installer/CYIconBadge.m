@@ -99,6 +99,41 @@ UIColor *CYSpectrumColor(NSUInteger index)
     return colors[index % colors.count];
 }
 
+UIColor *CYJinsbTextColor(void)
+{
+    // Yellow text can't be read on white.
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? UIColor.systemYellowColor : [UIColor colorWithRed:0.50 green:0.37 blue:0.0 alpha:1.0];
+    }];
+}
+
+UIView *CYAccessoryWithJinsbPill(BOOL jinsb, UIView *status)
+{
+    if (!jinsb) return status;
+    UILabel *pill = [[UILabel alloc] init];
+    pill.text = @"JINSB";
+    pill.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightHeavy];
+    pill.textColor = CYJinsbTextColor();
+    pill.backgroundColor = [UIColor.systemYellowColor colorWithAlphaComponent:0.22];
+    pill.textAlignment = NSTextAlignmentCenter;
+    [pill sizeToFit];
+    pill.frame = CGRectMake(0.0, 0.0, pill.frame.size.width + 14.0, 22.0);
+    pill.layer.cornerRadius = 11.0;
+    pill.layer.cornerCurve = kCACornerCurveContinuous;
+    pill.layer.masksToBounds = YES;
+    if (!status) return pill;
+
+    // One above the other: side by side they leave too little room for the text.
+    CGFloat width = MAX(pill.frame.size.width, status.frame.size.width);
+    UIView *both = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, width, 26.0 + status.frame.size.height)];
+    pill.frame = CGRectOffset(pill.frame, width - pill.frame.size.width, 0.0);
+    status.frame = CGRectMake(width - status.frame.size.width, 26.0, status.frame.size.width, status.frame.size.height);
+    [both addSubview:pill];
+    [both addSubview:status];
+    return both;
+}
+
 UIView *CYSectionHeaderView(NSString *title)
 {
     UIView *container = [[UIView alloc] init];
