@@ -9473,38 +9473,11 @@ static BOOL settings_key_is_cylinder(NSString *key)
     return [key isEqualToString:kSettingsCylinderEnabled] || [key isEqualToString:kSettingsCylinderEffect];
 }
 
-// The inner home screen of an iPhone Duo turns with the phone, also while Cyanide
-// is in front of it. A second after a turn it gets its effect for that orientation.
-static void settings_fit_cylinder_after_turns(void)
-{
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [UIDevice.currentDevice beginGeneratingDeviceOrientationNotifications];
-            __block unsigned turns = 0;
-            [NSNotificationCenter.defaultCenter addObserverForName:UIDeviceOrientationDidChangeNotification object:nil
-                                                             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                const unsigned turn = ++turns;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
-                    if (!cylinder_may_turn()) return;
-                    @synchronized (settings_rc_lock()) {
-                        if (turn != turns || settings_cleanup_in_progress() || !g_springboard_rc_ready ||
-                            !settings_tweak_is_applied(kSettingsCylinderEnabled)) return;
-                        bool ok = cylinder_fit_turned_in_session();
-                        printf("[SETTINGS] Cylinder fitted to the orientation result=%d\n", ok);
-                    }
-                });
-            }];
-        });
-    });
-}
-
 // It runs in SpringBoard on its own, so one apply is all there is to it.
 static bool settings_apply_cylinder(NSUserDefaults *d)
 {
     bool ok = cylinder_apply_in_session([d stringForKey:kSettingsCylinderEffect]);
     settings_mark_tweak_applied(kSettingsCylinderEnabled, ok && [d boolForKey:kSettingsCylinderEnabled]);
-    if (ok && cylinder_may_turn()) settings_fit_cylinder_after_turns();
     return ok;
 }
 

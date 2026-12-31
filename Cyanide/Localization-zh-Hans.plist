@@ -7564,14 +7564,14 @@ The effect is worked out once for your own icons and then played by SpringBoard 
 
 Keep Cyanide open and the screen on until the run finishes. Applied in memory: a respring undoes it until the next Cyanide run.
 
-The effects are from Cylinder by Reed Weichler and Ryan Nair (MIT License), by the authors named in the list. Playing them from the scroll position is ossieandco's idea (lara-f2).</key>
+The effects are from Cylinder by Reed Weichler and Ryan Nair (MIT License), by the authors named in the list. Playing them from the scroll position is ossieandco's idea (lara-f2), who also made them work on both screens of the iPhone Duo.</key>
 		<string>在主屏幕翻页时，页面会随手指翻转、弯曲或散开，向左向右轻扫都会跟手。这里收录了 Cylinder 的全部 62 种效果，包括“Cube”、“Rubik's Cube”、“Vortex”和“Hyperspace”，另外还新增了 9 种。应用前可以逐一预览，也可以组合多种效果。
 
 效果会根据你的图标预先计算一次，之后由 SpringBoard 自行播放，因此主屏幕静止时不占用任何资源。新增的图标和页面也会应用此效果。
 
 运行结束前，请保持 Cyanide 打开且屏幕点亮。效果仅在内存中生效，注销后会失效，直到下次运行 Cyanide。
 
-这些效果来自 Reed Weichler 和 Ryan Nair 的 Cylinder（MIT 许可证），各效果的作者见列表。根据滚动位置播放效果是 ossieandco 的创意 (lara-f2)。</string>
+这些效果来自 Reed Weichler 和 Ryan Nair 的 Cylinder（MIT 许可证），各效果的作者见列表。根据滚动位置播放效果是 ossieandco 的创意 (lara-f2)，对 iPhone Duo 两块屏幕的支持也由其完成。</string>
 		<key>Cloudflare</key>
 		<string>Cloudflare 节点</string>
 		<key>CacheFly</key>

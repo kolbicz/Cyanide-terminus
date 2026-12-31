@@ -6,6 +6,8 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import "../../Cyanide/tweaks/cylinder.h"
+#import "../../Cyanide/tweaks/cylinder_build.h"
+#import "../../Cyanide/tweaks/cylinder_home.h"
 #import "../../Cyanide/tweaks/cylinder_effects.h"
 #import "../../Cyanide/tweaks/cylinder_recorder.h"
 
@@ -55,16 +57,42 @@ void log_write(const char *fmt, ...) { }
 @interface SBIconView : UILabel @end
 @implementation SBIconView @end
 typedef struct SBIconCoordinate { NSUInteger column, row; } SBIconCoordinate;
-@interface SBIconListView : UIView @end
-@implementation SBIconListView - (void)layoutIconsIfNeeded {}
+static CGFloat W, H;
+static BOOL gTurns;     // like the inner screen of an iPhone Duo
+static int gLayouts;    // how often the home screen was laid out anew
+static int gSpares;     // page views made to measure the other orientation, less those that are gone
+static void lay_out(BOOL landscape);
+static CGFloat list_width(BOOL landscape);
+@interface SBIconListModel : NSObject @property (nonatomic) NSArray *icons; @end
+@implementation SBIconListModel @end
+@interface SBIconListGridLayout : NSObject @end
+@implementation SBIconListGridLayout - (CGSize)iconListSizeForOrientation:(long long)o { return CGSizeMake(list_width(o > 2), H); } @end
+@interface SBIconListView : UIView @property (nonatomic) long long spare; @property (nonatomic) SBIconListModel *spareModel; @end
+@implementation SBIconListView
+- (SBIconListModel *)model { if (self.spareModel) return self.spareModel; SBIconListModel *m = [SBIconListModel new]; m.icons = self.subviews; return m; }
+- (id)layoutProvider { return NSNull.null; }
+- (id)iconLocation { return @"SBIconLocationRoot"; }
+- (id)layout { static id l; return l ?: (l = [SBIconListGridLayout new]); }
+- (instancetype)initWithModel:(SBIconListModel *)m layoutProvider:(id)p iconLocation:(id)where orientation:(long long)o iconViewProvider:(id)v
+{ self = [super initWithFrame:CGRectZero]; self.spareModel = m; self.spare = [where isEqual:@"SBIconLocationRoot"] && p && !v ? o : 0; gSpares++; return self; }
+- (void)dealloc { if (_spare) gSpares--; }
+- (CGRect)rectForIconAtIndex:(long long)i
+{
+    UIView *v = self.model.icons[i]; const CGSize z = v.bounds.size;
+    const CGPoint c = self.spare ? CGPointMake(self.bounds.size.width / 5 * (i % 5 + .5), 58 + (i / 5) * 86.0 + 1 / 3.0) : v.center;
+    return CGRectMake(c.x - z.width / 2, c.y - z.height / 2 + 7, z.width, z.height - 14);   // the picture only
+}
+- (void)layoutIconsIfNeeded {}
 - (CGPoint)originForIconAtCoordinate:(SBIconCoordinate)c { const CGFloat w = self.bounds.size.width / 5; return CGPointMake(w * (c.column - 1.0) + (w - 56) / 2, 30 + (c.row - 1.0) * 86 + 1 / 3.0); }
 - (NSUInteger)iconColumnsForCurrentOrientation { return 5; } - (NSUInteger)iconRowsForCurrentOrientation { return 6; } - (NSUInteger)maximumIconCount { return 30; }
 @end
 static CGFloat gStep;   // what a page turn scrolls; 0: the scroll view's width
 @interface SBFolderView : UIView
-@property (nonatomic) UIScrollView *scrollView; @property (nonatomic) NSArray *iconListViews; @property (nonatomic) long long iconVisibilityHandling;
+@property (nonatomic) UIScrollView *scrollView; @property (nonatomic) NSArray *iconListViews; @property (nonatomic) long long iconVisibilityHandling, orientation;
 @end
 @implementation SBFolderView
+- (long long)_maximumNumberOfVisiblePageSlotsForOrientation:(long long)o { return gTurns && o > 2 ? 2 : 1; }
+- (void)layoutIfNeeded { [super layoutIfNeeded]; if (gTurns) { gLayouts++; lay_out(self.orientation > 2); } }
 - (CGPoint)_scrollOffsetForPageAtIndex:(long long)page { return CGPointMake((page - 99) * (gStep ?: self.scrollView.bounds.size.width), 0); }
 @end
 @interface Root : UIViewController @property (nonatomic) SBFolderView *folderView; @end
@@ -74,7 +102,12 @@ static CGFloat gStep;   // what a page turn scrolls; 0: the scroll view's width
 @interface SBIconController : NSObject @property (nonatomic) Manager *iconManager; + (instancetype)sharedInstance; @end
 @implementation SBIconController + (instancetype)sharedInstance { static id c; if (!c) c = [self new]; return c; } @end
 
-static UIWindow *gWindow; static SBFolderView *gFolder; static UIScrollView *gScroll; static CGFloat W, H; static NSString *gOut;
+// The second home screen of an iPhone Duo, found through its scene.
+static Manager *gSecond; static long gActivation;
+@interface UIWindowScene (Second) @end
+@implementation UIWindowScene (Second) - (id)homeScreenController { return gSecond.rootFolderController ? gSecond : nil; } @end
+
+static UIWindow *gWindow; static SBFolderView *gFolder; static UIScrollView *gScroll; static NSString *gOut;
 static SBIconView *icon(int page, int i)
 {
     SBIconView *v = [[SBIconView alloc] initWithFrame:CGRectMake(W / 5 * (i % 5) + (W / 5 - 56) / 2, 30 + (i / 5) * 86.0 + 1 / 3.0, 56, 56)];
@@ -109,8 +142,8 @@ static BOOL mirrored(CATransform3D t)
     double det = t.m11 * (t.m22 * t.m44 - t.m42 * t.m24) - t.m21 * (t.m12 * t.m44 - t.m42 * t.m14) + t.m41 * (t.m12 * t.m24 - t.m22 * t.m14);
     return det / pow(t.m44, 3) < -1e-6;
 }
-static double difference(CATransform3D a, CATransform3D b)   // m44 is only a scale, and row 3 the depth nothing here has
-{ double m = 0; for (int i = 0; i < 15; i++) { ((double *)&a)[i] /= a.m44; ((double *)&b)[i] /= b.m44; } a.m44 = b.m44 = 1; const double *x = (double *)&a, *y = (double *)&b; for (int i = 0; i < 16; i++) m = fmax(m, fabs(x[i] - y[i])); return m; }
+static double difference(CATransform3D a, CATransform3D b)   // m44 is only a scale, and depth, which isn't seen, has a test of its own
+{ double m = 0; for (int i = 0; i < 15; i++) { ((double *)&a)[i] /= a.m44; ((double *)&b)[i] /= b.m44; } a.m44 = b.m44 = 1; const double *x = (double *)&a, *y = (double *)&b; for (int i = 0; i < 16; i++) if (i % 4 != 2) m = fmax(m, fabs(x[i] - y[i])); return m; }
 static void snap(NSString *name)
 {
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:gWindow.bounds.size];
@@ -142,7 +175,7 @@ static void test_changes(SBIconListView *p0)
     CHECK([moved.layer animationForKey:key] != nil && [[moved.layer valueForKey:@"cylKey"] isEqual:[p0.subviews[29].layer valueForKey:@"cylKey"]], "a moved icon gets the one for its new place");
     spin(.5);
     CHECK(![added.layer animationForKey:key], "far pages wait until the swipe is over, however long it takes");
-    end(); spin(.5);
+    end(); spin(1.7);
     CHECK([added.layer animationForKey:key] != nil && [newPage.subviews[5].layer animationForKey:key] != nil, "and get the effect after it");
     moved.center = home; begin();
     gScroll.contentOffset = CGPointMake(1.5 * W, 0); spin(.05); settle();
@@ -168,7 +201,7 @@ static void test_changes(SBIconListView *p0)
     state = nil; tick = nil;
     settle(); end(); // still has `tidy` and the look after a scroll waiting: turning off must cancel them
     CHECK(cylinder_stop_in_session(), "turns off"); spin(.5);
-    int left = 0; for (UIView *l in gFolder.iconListViews) { left += l.layer.animationKeys.count + (l.layer.speed != 1) + (l.layer.timeOffset != 0); for (UIView *v in l.subviews) left += v.layer.animationKeys.count + ([v.layer valueForKey:@"cylKey"] != nil); }
+    int left = 0; for (UIView *l in gFolder.iconListViews) { left += l.layer.animationKeys.count + (l.layer.speed != 1) + (l.layer.timeOffset != 1e7); for (UIView *v in l.subviews) left += v.layer.animationKeys.count + ([v.layer valueForKey:@"cylKey"] != nil); }
     CHECK(left == 0 && gFolder.iconVisibilityHandling == 1 && ![gScroll.layer valueForKey:@"cylState"], "leaves nothing behind (%d)", left);
     begin(); gScroll.contentOffset = CGPointMake(1.5 * W, 0); spin(.05); CHECK(CATransform3DIsIdentity(shown(p0.subviews[4]).transform), "swipes are plain again"); gScroll.contentOffset = CGPointMake(W, 0);
 
@@ -184,7 +217,7 @@ static void test_changes(SBIconListView *p0)
     for (NSString *e in @[@"Cube", @"Spin"]) {
         cylinder_apply_in_session(e); count();
         CHECK(smooth == all && all > 250, "%s smooths every layer of every icon (%d of %d)", e.UTF8String, smooth, all);
-        SBIconView *late = icon(3, 20); [gFolder.iconListViews[3] addSubview:late]; begin(); end(); spin(.5);
+        SBIconView *late = icon(3, 20); [gFolder.iconListViews[3] addSubview:late]; begin(); end(); spin(1.7);
         CHECK(late.layer.allowsEdgeAntialiasing && late.layer.sublayers[0].sublayers[0].allowsEdgeAntialiasing, "and of one that is added");
         [late removeFromSuperview];
         cylinder_stop_in_session(); count();
@@ -192,17 +225,19 @@ static void test_changes(SBIconListView *p0)
     }
     own.allowsEdgeAntialiasing = NO;
 
-    // What 2.0.10 left in SpringBoard had three things fewer in its state.
+    // What 2.0.10 left in SpringBoard had two things fewer in its state.
     cylinder_apply_in_session(@"Wave"); spin(.5);
-    for (int i = 0; i < 3; i++) [[gScroll.layer valueForKey:@"cylState"] removeLastObject];
+    for (int i = 0; i < 2; i++) [[gScroll.layer valueForKey:@"cylState"] removeLastObject];
     CHECK(cylinder_stop_in_session() && ![gScroll.layer valueForKey:@"cylState"] && p0.layer.speed == 1, "removes the effect an older Cyanide installed");
 }
 
 // The inner screen of an iPhone Duo: two pages side by side in landscape, each in
 // the middle of its half and moved a little by SpringBoard, and one in portrait.
+static CGFloat list_width(BOOL landscape) { return landscape ? W / 2 - 40 : W - 60; }
 static void lay_out(BOOL landscape)
 {
-    const CGFloat step = landscape ? W / 2 : W - 60, list = landscape ? step - 40 : step;
+    const CGFloat step = landscape ? W / 2 : W - 60, list = list_width(landscape);
+    gFolder.orientation = landscape ? 3 : 1;
     gStep = step; gScroll.frame = CGRectMake(0, 0, landscape ? W : step, H);
     [gFolder.iconListViews enumerateObjectsUsingBlock:^(UIView *l, NSUInteger p, BOOL *stop) {
         l.bounds = CGRectMake(0, 0, list, H); l.center = CGPointMake((p + 1.5) * step + (landscape ? 12 : 0), H / 2);
@@ -240,27 +275,80 @@ static void test_two_pages(void)
         turn_page(2, 1, e);
     }
     printf("--- a home screen that turns\n");
-    // There has to be a second home screen for it to be asked for; the tweak says so itself.
-    CHECK(!cylinder_may_turn() && cylinder_fit_turned_in_session(), "one home screen is not looked after");
+    const CGRect before = gFolder.frame, frame = CGRectMake(0, 0, W, W - 60);
+    gFolder.frame = frame; gFolder.orientation = 3; [gFolder layoutIfNeeded]; gTurns = YES; lay_out(YES); gLayouts = 0; NSArray *places = [lists[0] valueForKeyPath:@"subviews.center"];
     NSString *e = @"rweichler/Spin", *key = @"cylKey"; CALayer *one = [lists[0] subviews][7].layer;
-    lay_out(YES); cylinder_apply_in_session(e); spin(.4); id landscape = [one valueForKey:key];
-    lay_out(NO); begin(); CHECK([lists[0] layer].speed == 1, "off in the other orientation"); end();
-    cylinder_apply_in_session(e); spin(.4); id portrait = [one valueForKey:key];
-    CHECK([gScroll.layer valueForKey:@"cylState"] && [gScroll.layer valueForKey:@"cylStateTurned"] && ![landscape isEqual:portrait], "applied there too, both are kept");
+    CHECK(cylinder_apply_in_session(e), "applies once"); spin(.2); id landscape = [one valueForKey:key];
+    CHECK([gScroll.layer valueForKey:@"cylState"] && [gScroll.layer valueForKey:@"cylStateTurned"], "for both orientations");
+    CHECK(gLayouts == 0 && gSpares == 0 && gFolder.orientation == 3 && CGRectEqualToRect(gFolder.frame, frame) && [[lists[0] valueForKeyPath:@"subviews.center"] isEqual:places],
+          "the home screen isn't touched for that (laid out %d times, %d spare pages left)", gLayouts, gSpares);
+    {   // What is measured beforehand is what is there after the turn.
+        CylHome homes[8]; CylLayout now, turned, really; NSMutableDictionary *a = [NSMutableDictionary dictionary], *t = [NSMutableDictionary dictionary], *r = [NSMutableDictionary dictionary]; NSMutableArray *cells = [NSMutableArray array], *there = [NSMutableArray array];
+        bool ok = cyl_find_homes(homes, 8) == 1 && cyl_read_layout(&homes[0], 1, &now, a, nil) && cyl_read_turned(&homes[0], &now, a, 1, &turned, t, cells);
+        const double step = turned.step; lay_out(NO); ok = ok && cyl_read_layout(&homes[0], 1, &really, r, there); lay_out(YES);
+        double off = fabs(step - really.step) + fabs(turned.pageWidth - really.pageWidth) + fabs(turned.inset - really.inset) + fabs(turned.screenWidth - really.screenWidth);
+        for (NSNumber *k in r) for (NSUInteger i = 0; i < [r[k] count]; i++) { const CGRect x = [r[k][i] CGRectValue], y = i < [t[k] count] ? [t[k][i] CGRectValue] : CGRectNull; off = fmax(off, fabs(x.origin.x - y.origin.x) + fabs(x.origin.y - y.origin.y) + fabs(x.size.height - y.size.height)); }
+        for (NSUInteger i = 0; i < there.count && i < cells.count; i++) off = fmax(off, fabs([there[i] CGPointValue].x - [cells[i] CGPointValue].x) + fabs([there[i] CGPointValue].y - [cells[i] CGPointValue].y));
+        CHECK(ok && r.count == t.count && cells.count == 30 && there.count == 30 && off < .01, "the other orientation is measured right, free places too (off by %.3f)", off);
+    }
     for (int i = 0; i < 2; i++) {
-        begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.03);
-        CHECK(out_of_place(lists[0]) && out_of_place(lists[1]) && [[one valueForKey:key] isEqual:portrait], "moves in portrait");
+        turn_page(0, 1, e);
+        lay_out(NO); begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.15);
+        CHECK(out_of_place(lists[0]) && out_of_place(lists[1]) && ![[one valueForKey:key] isEqual:landscape], "moves in portrait");
         gScroll.contentOffset = CGPointMake(2 * gStep, 0); settle(); CHECK(!out_of_place(lists[0]) && !out_of_place(lists[1]), "and ends in place");
-        lay_out(YES); turn_page(0, 1, e); lay_out(NO);
+        lay_out(YES);
     }
     // Turned in the middle of a swipe: the next scroll that ends lets go of the pages.
-    begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.03); lay_out(YES); settle();
+    lay_out(NO); begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.03); lay_out(YES); settle();
     CHECK([lists[0] layer].speed == 1 && !out_of_place(lists[0]), "a turn during a swipe doesn't leave pages stopped");
-    cylinder_apply_in_session(@"Cube"); CHECK(![gScroll.layer valueForKey:@"cylStateTurned"] || ![gScroll.layer valueForKey:@"cylState"], "another effect replaces both");
-    lay_out(NO); cylinder_apply_in_session(@"Cube");
+    // SpringBoard's own animation of a page, begun while its clock is stopped.
+    begin(); gScroll.contentOffset = CGPointMake(1.5 * gStep, 0); spin(.03);
+    CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:@"position"]; slide.fromValue = @(CGPointMake(9, 9)); slide.duration = .2; slide.fillMode = kCAFillModeBoth;
+    [[lists[0] layer] addAnimation:slide forKey:@"position"]; [CATransaction flush]; gScroll.contentOffset = CGPointMake(2 * gStep, 0); settle(); spin(.4);
+    CHECK(CGPointEqualToPoint(shown(lists[0]).position, [lists[0] layer].position), "SpringBoard's own slide of a page ends");
+    // Pages that move in 3D stay behind what is next to them, also the nearest corner.
+    cylinder_apply_in_session(@"Cube"); spin(.2); begin(); double nearest = -INFINITY;
+    for (int i = 1; i < 8; i++) {
+        gScroll.contentOffset = CGPointMake((1 + i / 8.0) * gStep, 0); spin(.02);
+        for (UIView *l in lists) { const CATransform3D t = shown(l).transform; if (CATransform3DIsIdentity(t)) continue; for (int c = 0; c < 4; c++) { const double x = (c & 1 ? .5 : -.5) * l.bounds.size.width, y = (c & 2 ? .5 : -.5) * l.bounds.size.height; nearest = fmax(nearest, (x * t.m13 + y * t.m23 + t.m43) / (x * t.m14 + y * t.m24 + t.m44)); } }
+    }
+    gScroll.contentOffset = CGPointMake(2 * gStep, 0); settle();
+    CHECK(nearest > -INFINITY && nearest < 0, "a cube's pages never come in front of the App Library's blur (%.0f)", nearest);
     CHECK(cylinder_stop_in_session() && ![gScroll.layer valueForKey:@"cylState"] && ![gScroll.layer valueForKey:@"cylStateTurned"] && gFolder.iconVisibilityHandling == 1, "turning off removes both");
     int left = 0; for (UIView *l in lists) for (UIView *v in l.subviews) left += v.layer.animationKeys.count + ([v.layer valueForKey:key] != nil);
     CHECK(left == 0, "and leaves nothing (%d)", left);
+    gTurns = NO; gFolder.frame = before;
+}
+
+static void test_two_home_screens(void)
+{
+    printf("--- two home screens\n");
+    SBFolderView *first = gFolder, *second = [[SBFolderView alloc] initWithFrame:first.frame]; UIScrollView *was = gScroll;
+    gScroll = [[UIScrollView alloc] initWithFrame:first.bounds]; gScroll.contentSize = CGSizeMake(6 * W, H); gScroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [first.superview insertSubview:second belowSubview:first]; [second addSubview:gScroll];
+    second.scrollView = gScroll; second.iconListViews = @[page(0, 30), page(1, 30)]; second.iconVisibilityHandling = first.iconVisibilityHandling = 1;
+    gSecond = [Manager new]; gSecond.rootFolderController = [Root new]; gSecond.rootFolderController.folderView = second;
+    Method state = class_getInstanceMethod(gWindow.windowScene.class, @selector(activationState));
+    IMP real = method_setImplementation(state, imp_implementationWithBlock(^long(id scene) { return gActivation; }));
+    id scene = gWindow.windowScene;
+
+    gActivation = 2; CHECK(cylinder_apply_in_session(@"Cube") && first.iconVisibilityHandling == 1 && second.iconVisibilityHandling == 1, "a screen that is off isn't touched");
+    post(@"SBFolderControllerWillBeginScrollingNotification", nil); post(@"_UIScrollViewWillBeginDraggingNotification", gScroll);
+    CHECK(second.iconVisibilityHandling == 1 && [second.iconListViews[0] layer].speed == 1, "nor by a scroll of the other one");
+    gActivation = 0; post(@"UISceneDidActivateNotification", scene); spin(.4); CHECK(second.iconVisibilityHandling == 1, "it waits for the other one after it came on");
+    spin(.8); CHECK(second.iconVisibilityHandling == 2, "and has the icons of all pages then");
+    post(@"_UIScrollViewWillBeginDraggingNotification", gScroll); CHECK([second.iconListViews[0] layer].speed == 0, "its pages move"); end(); spin(.3);
+    post(@"UIWindowWillRotateNotification", gWindow); CHECK(second.iconVisibilityHandling == 1, "goes without them while the phone is turned");
+    post(@"_UIScrollViewWillBeginDraggingNotification", gScroll); CHECK(second.iconVisibilityHandling == 1 && [second.iconListViews[0] layer].speed == 0, "also if that is swiped"); end(); spin(1.4);
+    CHECK(second.iconVisibilityHandling == 2, "and has them back after that");
+    gActivation = 2; post(@"UISceneDidEnterBackgroundNotification", scene); CHECK(second.iconVisibilityHandling == 1, "off again");
+    post(@"UIWindowWillRotateNotification", gWindow); spin(1.2); CHECK(second.iconVisibilityHandling == 1, "a turn while it is off changes nothing");
+    // Now with everything bound, so that the check of all pages runs as well.
+    gActivation = 0; post(@"UISceneDidActivateNotification", scene); spin(1.2); CHECK(second.iconVisibilityHandling == 2, "and on again");
+    post(@"UISceneDidActivateNotification", scene); CHECK(cylinder_stop_in_session(), "turns off"); spin(1.2);
+    CHECK(second.iconVisibilityHandling == 1 && first.iconVisibilityHandling == 1, "and nothing is left waiting");
+
+    method_setImplementation(state, real); gSecond = nil; gScroll = was; [second removeFromSuperview];
 }
 
 static void test(void)
@@ -338,7 +426,7 @@ static void test(void)
         CHECK([cylinder_effect_summary(@"rweichler/Cube (inside)\nrweichler/Spin") isEqual:@"Cube (inside) + Spin"], "are named together");
     }
 
-    if (!part || atoi(part) == 3) { test_changes(p0); test_two_pages(); }
+    if (!part || atoi(part) == 3) { test_changes(p0); test_two_pages(); test_two_home_screens(); }
     printf(gFailures ? "%d FAILED\n" : "all passed\n", gFailures);
     exit(gFailures != 0);
 }

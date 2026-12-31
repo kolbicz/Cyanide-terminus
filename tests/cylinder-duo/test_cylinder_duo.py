@@ -40,7 +40,7 @@ class CylinderDuoTests(unittest.TestCase):
         home_start = HOME.rindex("typedef struct {", 0, home_end)
         home = HOME[home_start:home_end]
         self.assertIn("double screenHeight;", home)
-        layout = body(SRC, "static bool cyl_read_layout(")
+        layout = body(SRC, "\nbool cyl_read_layout(")
         self.assertIn("home->screenHeight", layout)
         self.assertIn("UIScreen.mainScreen.bounds.size.height", layout)
 
@@ -64,6 +64,15 @@ class CylinderDuoTests(unittest.TestCase):
         screen = body(SRC, "static double cyl_scene_screen_height(")
         self.assertIn('cyl_main(scene, "screen", 0, 0)', screen)
         self.assertIn('r_msg2_main_struct_ret(screen, "bounds"', screen)
+
+
+class CylinderDuoScreensTests(unittest.TestCase):
+    def test_a_home_screen_lets_go_as_soon_as_the_other_one_comes_on(self):
+        # The one that was on is only told that it is off up to four seconds later.
+        install = body(SRC, "static bool cyl_install(")
+        self.assertRegex(install, r'"UISceneDidActivateNotification",\s+shown\[1\], home->otherScene')
+        self.assertRegex(install, r'"UISceneDidActivateNotification",\s+shown\[0\], home->scene')
+        self.assertIn("homes[j].scene != homes[i].scene", SRC)
 
 
 class CylinderDuoCompiledTests(unittest.TestCase):

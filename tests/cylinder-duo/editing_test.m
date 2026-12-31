@@ -46,8 +46,8 @@ int main(void)
             NSDictionary *table = @{ @0.0: [CABasicAnimation animationWithKeyPath:@"opacity"] };
             NSMutableArray *nothing = [NSMutableArray array];
             uint64_t tick = cyl_run(b, ptr(nothing)), tickSet = cyl_inv(b, 0, "setValue:forKey:", "v@:@@", cyl_keep(b, cyl_number(5)), cyl_string(b, "timeOffset"));
-            uint64_t runs[4] = {0}, bind = 0, tidy = 0, finish = 0;
-            cyl_build_lists(b, &home, ptr(table), ptr(link), tick, tickSet, &layout, false, false, runs, &bind, &tidy, &finish);
+            uint64_t shown[3] = {0}, runs[4] = {0}, bind = 0, tidy = 0, finish = 0;
+            cyl_build_lists(b, &home, ptr(table), ptr(link), tick, tickSet, &layout, false, false, 1, runs, &bind, &tidy, &finish, shown);
             CHECK(!b->failed, "the lists are built");
             if (!old) folder.editing = YES;
             cyl_invoke(runs[3]);
