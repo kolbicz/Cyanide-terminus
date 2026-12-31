@@ -5,11 +5,13 @@
 //  See cylinder.h.
 //
 //  The effect is worked out here, once, and sent to SpringBoard as ordinary
-//  Core Animation keyframes. The idea of scrubbing baked animations from the
-//  scroll position with NSInvocations comes from ossieandco's Cylinder Live
-//  (lara-f2 pull request 238, AGPL-3.0); the effects are after Cylinder by
-//  Reed Weichler and Ryan Nair, whose scripts cylinder_recorder.m runs. This is
-//  a separate implementation.
+//  Core Animation keyframes. This approach, baking the effects to keyframes and
+//  playing them inside SpringBoard with no code of ours there, comes from
+//  ossieandco's Cylinder Live (lara-f2 pull request 238, AGPL-3.0), and the
+//  SpringBoard side of this file is adapted from it: the tick, bind, wake and
+//  settle lists described below, the table they look animations up in, and how
+//  all of it is installed and removed. The effects are after Cylinder by Reed
+//  Weichler and Ryan Nair, whose scripts cylinder_recorder.m runs.
 //
 //  Time is measured in points of scrolling. A page whose left edge is at P has
 //  animations that begin at P - W and last 2W "seconds". iPhone Duo's inner
