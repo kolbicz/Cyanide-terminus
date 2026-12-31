@@ -26,6 +26,7 @@ void repotweaks_refresh_repo(NSString *repoURL, void (^completion)(BOOL success,
 // `confirmJinsb` runs on main before a new jinsb source is saved, with the
 // source's name. The source is added once it calls `add`; if it never does,
 // nothing is saved and completion isn't called.
+// An address that doesn't end in a .json file gets /repo.json.
 void repotweaks_add_repo(NSString *repoURL, void (^confirmJinsb)(NSString *repoName, dispatch_block_t add),
                          void (^completion)(BOOL success, NSString *message));
 void repotweaks_seed_default_repos(void);
@@ -50,6 +51,15 @@ void repotweaks_cancel_tweak(NSString *repoURL, NSString *tweakId);
 // installed version, QuickLoader copy, and a built-in tweak it switched on).
 // Used when its source drops it or is deleted. Call on main; caller syncs.
 void repotweaks_forget_tweak(NSString *repoURL, NSString *tweakId);
+// Tweaks that are scripts, any number of them. An installed one runs the copy
+// it was installed or last updated with, not what the source has by now.
+void repotweaks_install_tweak(NSString *repoURL, NSString *tweakId, NSString *script);
+void repotweaks_uninstall_tweak(NSString *repoURL, NSString *tweakId);
+BOOL repotweaks_tweak_is_installed(NSString *repoURL, NSString *tweakId);
+// The source has other code than the installed copy, whatever its version says.
+BOOL repotweaks_tweak_has_changed_script(NSString *repoURL, NSString *tweakId);
+// Once: QuickLoader had the one installed tweak before.
+void repotweaks_adopt_quickloader_tweak(void);
 // The built-in tweak's enabled key for a repo package backed by one, or nil.
 // Non-nil only for a reserved built-in id listed by the built-in source.
 NSString *repotweaks_native_enabled_key(NSString *repoURL, NSString *tweakId);

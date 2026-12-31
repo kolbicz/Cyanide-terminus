@@ -4194,8 +4194,8 @@ Originally from kolbicz/DarkSword-Tweaks.</key>
 		<string>选项</string>
 		<key>Settings can be changed before or after activation.</key>
 		<string>启用前后都可以更改设置。</string>
-		<key>Saved here before install; QuickLoader applies these values when the queued package runs.</key>
-		<string>设置会在安装前保存在此处；队列中的软件包运行时，QuickLoader 会应用这些值。</string>
+		<key>Saved here before install; the tweak gets these values when it runs.</key>
+		<string>设置会在安装前保存在此处；插件运行时会使用这些值。</string>
 		<key>Saved here before install; Cyanide applies these values through the native package backend.</key>
 		<string>设置会在安装前保存在此处；Cyanide 会通过原生软件包后端应用这些值。</string>
 		<key>Only install scripts from sources you trust.</key>
@@ -4214,8 +4214,6 @@ Originally from kolbicz/DarkSword-Tweaks.</key>
 		<string>启用 SnowBoard Lite 之前，需要先选择主题。请打开 SnowBoard Lite 设置，选择“iOS 6 主题”，或先导入 SnowBoard/IconBundles 主题。</string>
 		<key>This package is not available on this iOS version.</key>
 		<string>此软件包不适用于当前 iOS 版本。</string>
-		<key>QuickLoader installs one repo tweak at a time. Apply or remove the currently queued repo tweak first.</key>
-		<string>QuickLoader 每次只能安装一个来自软件源的插件。请先应用或移除当前队列中的插件。</string>
 		<key>Some packages failed to apply — check the log above.</key>
 		<string>部分软件包未能应用。请查看上方日志。</string>
 		<key>Re-apply tweaks</key>

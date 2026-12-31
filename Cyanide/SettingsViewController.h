@@ -241,6 +241,15 @@ void settings_sbtools_note(BOOL applied);
 // relaunching Cyanide (relaunch-equivalent; clears only process-local applied
 // state). Fires PackageQueueDidChangeNotification so the queue/bar repopulate.
 void settings_requeue_applied_tweaks_for_reapply(void);
+
+// Posted on the main queue when SpringBoard has restarted (the respring
+// overlay waits for it).
+extern NSString * const kSettingsSpringBoardRestartedNotification;
+// SpringBoard has restarted (a crash, a respring or a reboot) since tweaks
+// were applied, also while Cyanide wasn't running: they are gone, and wait in
+// the queue. YES until -forget- or the next run that applies something.
+BOOL settings_springboard_lost_tweaks(void);
+void settings_forget_lost_tweaks(void);
 // True only while tweaks are applied in the current session (queue emptied by an
 // in-session apply); false on a fresh relaunch where the queue already shows
 // them. Use to show the re-apply button only when it's useful.

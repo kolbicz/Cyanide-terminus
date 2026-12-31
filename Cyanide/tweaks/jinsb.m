@@ -15,6 +15,17 @@
 //  sees addresses outside the heap: classes and selectors of the system, and
 //  a piece of mapped memory that everything else is handed over in.
 //
+//  Hooks use Objective-C's own forwarding. A hooked method becomes
+//  _objc_msgForward, so a call to it arrives as an NSInvocation at the
+//  class's forwardInvocation:. That is -[JSContext objectForKeyedSubscript:]
+//  under this name, which does nothing but [[self globalObject]
+//  objectForKeyedSubscript:invocation]. globalObject is +[UIApplication
+//  sharedApplication], whatever object is asked; the application has the same
+//  two methods, but its globalObject is objc_getAssociatedObject and finds a
+//  JavaScript object. To look up a property JavaScript turns the invocation
+//  into a string, and that is a function of ours. All of it are functions of
+//  the system, called the way they are meant to, and on any thread.
+//
 
 #import "jinsb.h"
 #import "remote_objc.h"
@@ -27,7 +38,7 @@
 #import <unistd.h>
 
 static NSString * const kMarker = @"// @jinsb";
-static NSString * const kRunningKey = @"JinsbScriptRunning";
+static NSString * const kRunningKey = @"JinsbScriptsRunning", * const kOldRunningKey = @"JinsbScriptRunning";
 
 #pragma mark - The script interface
 
@@ -35,10 +46,10 @@ static NSString * const kRunningKey = @"JinsbScriptRunning";
 static const char *const kPrelude = R"JS(
 (function (K) {
 'use strict';
-const g = globalThis, t = g.__cyTarget, box = g.__cyBox;
+const g = globalThis, box = g.__cyBox; let t = g.__cyTarget;
 delete g.__cyTarget; delete g.__cyBox;
 const lines = [];
-const log = text => { text = String(text); if (lines[lines.length - 1] !== text && lines.length < 200) lines.push(text); };
+const log = (text, script) => { text = (script && script.name ? script.name + ': ' : '') + text; if (lines[lines.length - 1] !== text && lines.length < 200) lines.push(text); };
 
 // ---- messages ----
 // A class of the system, by its address. As an object JavaScriptCore would replace _UIThis with its superclass.
@@ -50,10 +61,11 @@ class At {
   constructor(c) { this.a = slots.pop(); if (!this.a) throw new Error('too many objects without init'); call(allocate, 'q', S['invokeWithTarget:'], c); call(allocate, 'q', S['getReturnValue:'], this.a); }
   done() { slots.push(this.a); }
 }
-const aim = x => {
-  if (x instanceof Raw) t.cyqqq(K.setLocalObject, x.a, 0);
-  else if (x instanceof At) { call(aimAt, 'q', S['setArgument:atIndex:'], x.a, 'q', 2); call(aimAt, 'q', S['invokeWithTarget:'], t, 'o'); }
-  else t.setLocalObject(x);
+// `on`: the target to use. A hook has one of its own, as it can come in the middle of anything.
+const aim = (x, on = t) => {
+  if (x instanceof Raw) on.cyqqq(K.setLocalObject, x.a, 0);
+  else if (x instanceof At) { callOn(on, aimAt, 'q', S['setArgument:atIndex:'], x.a, 'q', 2); callOn(on, aimAt, 'q', S['invokeWithTarget:'], on, 'o'); }
+  else on.setLocalObject(x);
 };
 const sels = new Map();
 // 0 for a name no class of the system has as a method.
@@ -70,18 +82,20 @@ const isOwn = s => {
   return v;
 };
 // r: how the result comes back (q integer, i 32 bits, o object, d number, r four numbers). ta, tb: q or o.
-const call = (x, r, s, a, ta = 'q', b, tb = 'q', d = null) => {
+const callOn = (on, x, r, s, a, ta = 'q', b, tb = 'q', d = null) => {
   if (a instanceof Raw) { a = a.a; ta = 'q'; } if (b instanceof Raw) { b = b.a; tb = 'q'; }
   if (ta === 'q') a = a || 0; if (tb === 'q') b = b || 0;      // an object left out is nil
-  const own = isOwn(s); aim(x);
-  if (own) return t['cy' + r + 'q' + ta](K.perform, s, a);
-  return d ? t['cy' + r + ta + tb](s, a, b, ...d) : t['cy' + r + ta + tb](s, a, b);
+  const own = isOwn(s); aim(x, on);
+  if (own) return on['cy' + r + 'q' + ta](K.perform, s, a);
+  return d ? on['cy' + r + ta + tb](s, a, b, ...d) : on['cy' + r + ta + tb](s, a, b);
 };
+const call = (...a) => callOn(t, ...a);
 const S = {}; for (const n of ['class', 'self', 'alloc', 'release', 'description', 'subviews', 'invoke', 'respondsToSelector:', '_typeString',
   'methodSignatureForSelector:', 'instancesRespondToSelector:', 'instanceMethodSignatureForSelector:', 'isKindOfClass:', 'isSubclassOfClass:',
   'stringWithUTF8String:', 'invocationWithMethodSignature:', 'setSelector:', 'setLocalObject:', 'getObjects:', 'dataWithBytes:length:', 'getBytes:length:',
   'dataUsingEncoding:', 'base64EncodedStringWithOptions:', 'valueWithBytes:objCType:', 'nonretainedObjectValue', 'retainArguments',
-  'setArgument:atIndex:', 'invokeWithTarget:', 'getReturnValue:', 'valueForKey:']) if (!(S[n] = sel(n))) throw new Error('no ' + n);
+  'setArgument:atIndex:', 'invokeWithTarget:', 'getReturnValue:', 'valueForKey:', 'selector', 'target',
+  'isMainThread', 'currentThread', 'setReturnValue:', 'getArgument:atIndex:', 'invokeUsingIMP:', 'signatureWithObjCTypes:', 'initWithItemProvider:']) if (!(S[n] = sel(n))) throw new Error('no ' + n);
 const classNamed = name => { aim(name); const n = t.cyqqq(K.classNamed, 0, 0); if (exact(n)) return n ? raw(n) : null; aim(name); return t.cyoqq(K.classNamed, 0, 0); };
 const NSObject = classNamed('NSObject'), NSString = classNamed('NSString'), NSInvocation = classNamed('NSInvocation'), NSDictionary = classNamed('NSDictionary'), NSValue = classNamed('NSValue'),
   NSData = classNamed('NSData'), CALayer = classNamed('CALayer'), UIView = classNamed('UIView');
@@ -89,7 +103,7 @@ const invocation = (sig, s) => { const inv = call(NSInvocation, 'o', S['invocati
 const signature = (x, s) => call(x, 'o', S['methodSignatureForSelector:'], s);
 
 // ---- memory outside the heap ----
-const SIZE_OF_MEMORY = 65536, slots = []; let top = 16;
+const SIZE_OF_MEMORY = 65536, DLSYM = K.memory + 8, slots = []; let top = 16;       // objectType is at 0
 for (; top < 4096; top += 8) slots.push(K.memory + top);
 const allocate = invocation(signature(NSObject, S.alloc), S.alloc), aimAt = invocation(call(classNamed('UIDragItem'), 'o', S['instanceMethodSignatureForSelector:'], S['setLocalObject:']), S['setLocalObject:']);
 const room = n => { const at = K.memory + top; if (top + n > SIZE_OF_MEMORY) throw new RangeError('too much data for one call'); top += Math.ceil(n / 16) * 16; return at; };
@@ -112,7 +126,8 @@ const isZero = at => { const v = read(at, 8); return !v.getUint32(0) && !v.getUi
 const textAt = at => {
   if (isZero(at)) return null;
   const inv = invocation(signature(NSString, S['stringWithUTF8String:']), S['stringWithUTF8String:']), out = room(8);
-  call(inv, 'q', S['setArgument:atIndex:'], at, 'q', 2); call(inv, 'q', S['invokeWithTarget:'], NSString); call(inv, 'q', S['getReturnValue:'], out);
+  call(inv, 'q', S['setArgument:atIndex:'], at, 'q', 2); call(inv, 'q', S.retainArguments);      // and the result
+  call(inv, 'q', S['invokeWithTarget:'], NSString); call(inv, 'q', S['getReturnValue:'], out);
   return isZero(out) ? null : objectAt(out);
 };
 const isKind = (x, c) => (call(x, 'i', S['isKindOfClass:'], c, 'o') & 255) !== 0;
@@ -164,13 +179,18 @@ const infos = new WeakMap(), proxies = new WeakMap();      // proxy -> {x, k}; o
 const isPlain = v => { const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null; };
 // An object of a private class, like a CGPath, looks plain as well. Only a copied NSDictionary is one.
 const isReference = v => v !== null && (typeof v === 'object' || typeof v === 'function') && !Array.isArray(v) && !(v instanceof Date) && !(isPlain(v) && isKind(v, NSDictionary));
+// A script may use an object it never sends init, say as the target of a gesture. Not one JavaScriptCore would copy.
+function initless(proxy, info) {
+  if (['NSString', 'NSNumber', 'NSArray', 'NSDictionary', 'NSDate'].some(n => (call(info.cls, 'i', S['isSubclassOfClass:'], classNamed(n), 'o') & 255) !== 0)) throw new TypeError('used before its init method');
+  const at = info.x; info.x = objectAt(at.a); at.done(); proxies.set(info.x, proxy);
+}
 function lend(v, inner) {                    // JavaScript -> object
   if (v === null || v === undefined) return inner ? null : undefined;
   if (typeof v === 'function') throw new TypeError('a function cannot be given to a method');
   if (typeof v !== 'object') return v;
   const info = infos.get(v);
   if (info) {
-    if (info.x instanceof At) throw new TypeError('used before its init method');
+    if (info.x instanceof At) initless(v, info);
     if (inner && info.x instanceof Raw) return call(info.x, 'o', S.self);
     return info.x;
   }
@@ -243,7 +263,7 @@ function methodFor(info, name, n) {
   return m;
 }
 // One argument -> [slot, value...]: "o" an object, "q" integers, "d" numbers, "m" a struct for memory only.
-const asClass = c => c instanceof Raw ? ['q', c.a] : ['o', c || undefined];
+const asClass = c => c instanceof Raw ? ['q', c.a] : ['o', c ?? undefined];          // false, 0 and '' are objects
 function convert(type, fields, v) {
   switch (type[0]) {
     case '@': if (type[1] !== '?') return asClass(lend(v)); if (v !== null && v !== undefined) throw new TypeError('a block cannot be given from a script'); return ['q', 0];
@@ -277,6 +297,7 @@ function sendWithRoom(info, name, args) {
   if (name === 'removeFromSuperlayer' && !args.length && isKind(x, CALayer)) {
     const view = call(x, 'o', sel('delegate')); if (view && isReference(view) && isKind(view, UIView)) return send({ x: view, k: null }, 'removeFromSuperview', []);
   }
+  if (/^(respondsTo|instancesRespondTo)Selector[:_]$/.test(name) && args.length === 1 && !sel(String(args[0]))) return false;
   const m = methodFor(info, name, args.length); checkKeys(m.name, x, args);
   const ints = [], floats = [], given = args.map((a, i) => convert(m.args[i], m.fields[i], a)); let fits = m.direct;
   for (const [slot, ...values] of given) {
@@ -316,46 +337,84 @@ const put = (view, c, at, v) => { if (PUT[c]) view[PUT[c]](at, v, true); else vi
 const get = (view, c, at) => PUT[c] ? view[PUT[c].replace('set', 'get')](at, true) : Number(view[c === 'Q' ? 'getBigUint64' : 'getBigInt64'](at, true));
 const newHolder = () => cls('@CLASS@').alloc().initWithItemProvider_(cls('NSItemProvider').alloc().init());
 // Where the addresses of these objects are; undefined is nil. JavaScriptCore makes a new NSString, NSNumber or
-// NSArray for every call, so something has to hold on to them: `carrier` does, until it is used again.
-let carrier = null;
+// NSArray for every call, so something has to hold on to them: the last 64 `carriers` do.
+const carriers = []; let nextCarrier = 0;
 function addresses(values) {
-  carrier = carrier || newHolder(); const { x } = infos.get(carrier), at = zeros(8 * values.length + 8);
+  // More than one, since a hook can come before the last one's addresses were used.
+  const i = nextCarrier; nextCarrier = (i + 1) % 64; carriers[i] = carriers[i] || newHolder();
+  const { x } = infos.get(carriers[i]), at = zeros(8 * values.length + 8);
   call(x, 'q', S['setLocalObject:'], values.map(v => v === undefined ? null : v), 'o');
   x.cyqqq(S['getObjects:'], at, 0);
   return at;
 }
-function invoke(m, x, given) {
-  const inv = invocation(m.sig, m.s), objects = addresses(given.map(g => g[0] === 'o' ? g[1] : undefined)), set = (at, i) => call(inv, 'q', S['setArgument:atIndex:'], at, 'q', i);
-  given.forEach(([slot, ...values], i) => {
-    if (slot === 'o') { if (values[0] !== undefined) set(objects + 8 * i, i + 2); return; }
-    const fields = m.fields[i], view = new DataView(new ArrayBuffer(Math.max(16, fields ? fields.size : 0)));
-    if (fields) fields.list.forEach((f, j) => put(view, f.c, f.at, slot === 'd' && f.c === 'f' ? floatOut(values[j]) : values[j]));
-    else if (slot === 'd') view.setFloat64(0, values[0], true);          // a float's bits are already in place
-    else view.setBigInt64(0, BigInt(values[0]), true);
-    set(write(room(view.byteLength), new Uint8Array(view.buffer)), i + 2);
-  });
-  call(inv, 'q', S.retainArguments);           // the result, too
-  if (x instanceof At) { set(x.a, 0); call(inv, 'q', S.invoke); } else call(inv, 'q', S['invokeWithTarget:'], x, 'o');
-  const c = m.ret[0]; if (c === 'v') return undefined;
-  const size = Math.max(16, m.retFields ? m.retFields.size : 0), at = zeros(size);
-  call(inv, 'q', S['getReturnValue:'], at);
-  if (c === '@' || c === '#' || isCF(m.ret)) return isZero(at) ? null : objectAt(at);
+// Puts what convert() made into memory, as an argument or result of that type.
+function store([slot, ...values], type, fields) {
+  if (slot === 'o') return values[0] === undefined ? zeros(8) : addresses([values[0]]);
+  const view = new DataView(new ArrayBuffer(Math.max(16, fields ? fields.size : 0)));
+  if (fields) fields.list.forEach((f, j) => put(view, f.c, f.at, slot === 'd' && f.c === 'f' ? floatOut(values[j]) : values[j]));
+  else if (slot === 'd') view.setFloat64(0, values[0], true);          // a float's bits are already in place
+  else view.setBigInt64(0, BigInt(values[0]), true);
+  return write(room(view.byteLength), new Uint8Array(view.buffer));
+}
+const sizeOf = fields => Math.max(16, fields ? fields.size : 0);
+// The other way. Objects are not wrapped yet.
+function load(at, type, fields) {
+  const c = type[0];
+  if (c === '@' || c === '#' || isCF(type)) return isZero(at) ? null : objectAt(at);
   if (c === '*') return textAt(at);
-  const view = read(at, size);
-  if (c === '{') { if (!m.retFields) throw new TypeError('a result of type ' + m.ret + ' cannot be read'); return m.retFields.list.map(f => f.c === 'B' ? get(view, 'B', f.at) !== 0 : get(view, f.c, f.at)); }
+  const view = read(at, sizeOf(fields));
+  if (c === '{') { if (!fields) throw new TypeError('a value of type ' + type + ' cannot be read'); return fields.list.map(f => f.c === 'B' ? get(view, 'B', f.at) !== 0 : get(view, f.c, f.at)); }
   return get(view, narrow[c] || c === 'f' || c === 'd' ? c : 'q', 0);
 }
+function invoke(m, x, given) {
+  const inv = invocation(m.sig, m.s), set = (at, i) => call(inv, 'q', S['setArgument:atIndex:'], at, 'q', i);
+  given.forEach((g, i) => set(store(g, m.args[i], m.fields[i]), i + 2));
+  call(inv, 'q', S.retainArguments);           // the result, too
+  if (x instanceof At) { set(x.a, 0); call(inv, 'q', S.invoke); } else call(inv, 'q', S['invokeWithTarget:'], x, 'o');
+  if (m.ret[0] === 'v') return undefined;
+  const at = zeros(sizeOf(m.retFields));
+  call(inv, 'q', S['getReturnValue:'], at);
+  return load(at, m.ret, m.retFields);
+}
 
-// A key an object doesn't have raises an exception nobody in SpringBoard catches. Such a call must not be made.
-// shortcut: a key that is only an instance variable counts as missing; look it up with class_getInstanceVariable if a script needs one.
+// ---- C functions ----
+// An invocation can call any function: self and the selector are its first two arguments.
+class Slot { constructor(at) { this.at = at; } }                // eight bytes in K.memory
+const keep = at => { const to = slots.pop(); if (!to) throw new Error('too many hooks'); call(call(NSData, 'o', S['dataWithBytes:length:'], at, 'q', 8), 'q', S['getBytes:length:'], to, 'q', 8); return new Slot(to); };
+const same = (a, b) => read(a.at, 8).getBigUint64(0) === read(b.at, 8).getBigUint64(0);
+const utf8 = s => [...unescape(encodeURIComponent(s))].map(c => c.charCodeAt(0)).concat(0);
+const number64 = n => { const v = new DataView(new ArrayBuffer(8)); v.setBigInt64(0, BigInt(n), true); return write(room(8), new Uint8Array(v.buffer)); };
+const useIMP = invocation(call(NSInvocation, 'o', S['instanceMethodSignatureForSelector:'], S['invokeUsingIMP:']), S['invokeUsingIMP:']);
+const anyC = call(classNamed('NSMethodSignature'), 'o', S['signatureWithObjCTypes:'], write(room(32), utf8('^v'.repeat(7))));
+function callC(fn, args) {
+  const inv = call(NSInvocation, 'o', S['invocationWithMethodSignature:'], anyC, 'o'), out = zeros(8);
+  args.forEach((a, i) => call(inv, 'q', S['setArgument:atIndex:'], a instanceof Slot ? a.at : a instanceof Raw ? number64(a.a) : typeof a === 'number' ? number64(a) :
+    typeof a === 'string' ? number64((b => write(room(b.length), b))(utf8(a))) : addresses([a]), 'q', i));
+  call(useIMP, 'q', S['setArgument:atIndex:'], fn, 'q', 2); call(useIMP, 'q', S['invokeWithTarget:'], inv, 'o');
+  call(inv, 'q', S['getReturnValue:'], out); return new Slot(out);
+}
+const functions = new Map();
+const cFunction = name => { let f = functions.get(name); if (!f) { f = callC(DLSYM, [-2, name]); if (isZero(f.at)) throw new Error('no function ' + name); functions.set(name, f = keep(f.at)); } return f; };
+const c_ = (name, ...args) => callC(cFunction(name).at, args);
+
+// A key an object doesn't have raises an exception nobody in SpringBoard catches, and so does nil for a number. Such a
+// call must not be made.
 function checkKeys(name, x, args) {
   const set = name.startsWith('setValue:forKey'); if (!set && name !== 'valueForKey:' && name !== 'valueForKeyPath:') return;
   const key = String(args[set ? 1 : 0]), path = name.includes('KeyPath') ? key.split('.') : [key];
   for (let i = 0; i < path.length; i++) {
     if (x === null || x === undefined || isKind(x, CALayer)) return;
-    const k = path[i], K = k.charAt(0).toUpperCase() + k.slice(1), last = i === path.length - 1;
+    const k = path[i], K = k.charAt(0).toUpperCase() + k.slice(1), last = i === path.length - 1, fail = why => { throw new TypeError(`${why} "${k}"`); };
     const names = set && last ? [`set${K}:`, `_set${K}:`] : [`get${K}`, k, `is${K}`, `_get${K}`, `_${k}`];
-    if (!k || !names.some(n => sel(n) && (call(x, 'i', S['respondsToSelector:'], sel(n)) & 255) !== 0)) throw new TypeError(`no value for key "${k}"`);
+    const method = k && names.find(n => sel(n) && (call(x, 'i', S['respondsToSelector:'], sel(n)) & 255) !== 0);
+    let type = method && set && last ? typesOf(signature(x, sel(method)))[3] : '@';
+    if (!method) {                             // an instance variable will do as well
+      const c = k && !isClass(x) ? c_('object_getClass', x) : null;
+      const v = c && [`_${k}`, `_is${K}`, k, `is${K}`].map(n => c_('class_getInstanceVariable', c, n)).find(v => !isZero(v.at));
+      type = v ? textAt(c_('ivar_getTypeEncoding', v).at) : '';
+      if (!type || !'@#cCsSiIlLqQfdB{'.includes(type[0])) fail('no value for key');
+    }
+    if (set && last && (args[0] === null || args[0] === undefined) && !'@#'.includes(type[0])) fail('null does not fit key');
     if (!last) x = call(x, 'o', S['valueForKey:'], k, 'o');
   }
 }
@@ -376,15 +435,20 @@ const describeError = e => {
   const line = e && (e instanceof SyntaxError ? e.line : (/tweak\.js:(\d+)/.exec(e.stack) || [])[1]);
   return line ? `${e} (line ${line})` : String(e);
 };
-const guard = (what, fn, ...a) => {
-  try { return fn(...a); } catch (e) { log(`${what}: ${describeError(e)}`); return undefined; }
+// Every script has its own settings, timers and hooks: { id, hash, name, prefs, onPrefs, onSwitch, gone, timers }.
+const scripts = new Map();
+const guard = (script, what, fn, ...a) => {
+  try { return fn(...a); } catch (e) { log(`${what}: ${describeError(e)}`, script); return undefined; }
   finally { aim(undefined); }
 };
-const timers = new Set();
-function timer(seconds, fn, repeats) {
-  seconds = Math.max(0.02, Number(seconds) || 0);
-  const stop = () => { if (timers.delete(stop)) nstimer.invalidate(); };
-  const fire = () => { if (!repeats) timers.delete(stop); guard(repeats ? 'every' : 'after', fn); };
+// A function in a holder keeps this whole context: it has to be taken out again, but not while it runs.
+const ended = []; let firing = 0;
+const release = () => { if (!firing) for (const h of ended.splice(0)) infos.get(h).x.setLocalObject(undefined); };
+function timer(script, seconds, fn, repeats) {
+  const { timers } = script; release(); seconds = Math.max(0.02, Number(seconds) || 0);
+  const over = () => { if (timers.delete(stop)) ended.push(holder); return true; };
+  const stop = () => { if (timers.has(stop) && over()) nstimer.invalidate(); };
+  const fire = () => { if (!repeats) over(); firing++; try { guard(script, repeats ? 'every' : 'after', fn); } finally { firing--; } };
   // The invocation calls an object that forwards to the function.
   const holder = newHolder(), s = sel('callWithArguments:'), mark = top;
   infos.get(holder).x.cyanideFunction(fire);
@@ -396,64 +460,221 @@ function timer(seconds, fn, repeats) {
   cls('NSRunLoop').mainRunLoop().addTimer_forMode_(nstimer, 'kCFRunLoopCommonModes');
   timers.add(stop); return stop;
 }
-// There is nothing to hook with. What a view does after its own void method without arguments, such as
-// layoutSubviews, can as well be done a moment later: those run twice a second for the views on screen.
-const LOOK = 0.5, FIND = 2;
-const hooks = []; let looking = false;
-function look() {
-  const now = Date.now() / 1000;
-  for (const h of hooks) guard(h.what, () => {
-    if (now >= h.next) { h.views = views(h.cls); h.next = now + FIND; }
-    for (const v of h.views) guard(h.what, h.fn, v, () => undefined);
-  });
+
+// ---- hooks ----
+const hooks = new Map();                       // selector -> what is hooked, subclasses first
+const active = [], spare = []; let route = null, sleeper = null, sleepFor = 0;
+// Every call from here has an autorelease pool of its own: without retainArguments, which keeps the result as well, it
+// would be gone before the caller gets it.
+const original = (on, inv, h) => { if ('@#'.includes(h.ret[0])) callOn(on, inv, 'q', S.retainArguments); callOn(on, inv, 'q', S['setArgument:atIndex:'], h.alias.at, 'q', 1); callOn(on, inv, 'q', S.invoke); };
+const belongs = (on, x, h) => (callOn(on, x, 'i', S['respondsToSelector:'], S.alloc) & 255 ? h.meta && callOn(on, x, 'i', S['isSubclassOfClass:'], h.c, 'o') & 255
+  : !h.meta && callOn(on, x, 'i', S['isKindOfClass:'], h.c, 'o') & 255) !== 0;
+// A subclass's method calls its superclass's: then the superclass's hook is meant.
+function choose(on, x, list, thread) {
+  const fits = list.length > 1 ? list.filter(h => belongs(on, x, h)) : list;
+  return fits.find(h => !active.some(a => a.h === h && a.x === x && a.thread === thread)) || fits[0];
 }
-function hook(name, selector, fn) {
-  name = String(name); selector = String(selector); const what = `hook ${name} ${selector}`, plain = name.replace(/^[+-]/, '');
-  const c = classNamed(plain); if (!c) { log(`${what}: SpringBoard has no such class`); return false; }
-  const sig = sel(selector) ? call(c, 'o', S['instanceMethodSignatureForSelector:'], sel(selector)) : null, types = sig ? typesOf(sig) : [];
-  if (name[0] !== '+' && !sig) { log(`${what}: no such method`); return false; }
-  const follows = name[0] !== '+' && types[0] === 'v' && types.length === 3 &&
-    (call(c, 'i', S['isSubclassOfClass:'], UIView, 'o') & 255) !== 0;
-  if (!follows) { log(`${what}: skipped. Cyanide can only follow a view's methods without arguments and result, such as layoutSubviews`); return false; }
-  hooks.push({ what, cls: plain, fn, views: [], next: 0 });
-  if (!looking) { looking = true; timer(0.02, look, false); timer(LOOK, look, true); }
-  return true;
+// A target can't get messages by performSelector:, which it forwards; these go through invocations.
+function newTarget() {
+  const mark = top, c = classNamed('@TARGET@'), at = new At(c), s = S['initWithItemProvider:'], out = zeros(8);
+  const init = invocation(call(classNamed('UIDragItem'), 'o', S['instanceMethodSignatureForSelector:'], s), s), free = invocation(signature(NSObject, S.release), S.release);
+  call(init, 'q', S['setArgument:atIndex:'], addresses([infos.get(cls('NSItemProvider').alloc().init()).x]), 'q', 2);
+  call(init, 'q', S['setArgument:atIndex:'], at.a, 'q', 0); call(init, 'q', S.invoke); call(init, 'q', S['getReturnValue:'], out);
+  const v = objectAt(out); at.done(); top = mark;
+  call(free, 'q', S['invokeWithTarget:'], v, 'o'); return v;      // JavaScriptCore has its own reference
 }
-let prefs = {}, running = null; const onPrefs = [], onSwitch = [], gone = new Map();
-function whenGone(obj, selector, arg) {
+// Every call of a hooked method comes here.
+function entered(inv) {
+  let on; while (!(on = spare.pop())) sleeper.cyqqq(sleepFor, 0, 0, 0.001, 0, 0, 0, 0, 0, 0, 0);      // meanwhile the others go on
+  try {
+    const list = hooks.get(callOn(on, inv, 'q', S.selector)) || [];
+    if ((callOn(on, classNamed.NSThread, 'i', S.isMainThread) & 255) === 0) {
+      // Only the main thread runs a script. Nothing here may use what belongs to it: t, and K.memory above the slots.
+      let h = list[0], entry = null; if (!h) return;
+      if (list.length > 1) {
+        const x = callOn(on, inv, 'o', S.target), thread = callOn(on, classNamed.NSThread, 'o', S.currentThread);
+        if (!(h = choose(on, x, list, thread))) return;
+        active.push(entry = { h, x, thread });
+      }
+      const fixed = [...h.layers].reverse().find(l => l.on && l.value !== undefined);
+      try { if (!fixed) original(on, inv, h); else if (fixed.value) callOn(on, inv, 'q', S['setReturnValue:'], route.one.at); }
+      finally { if (entry) active.splice(active.indexOf(entry), 1); }
+      return;
+    }
+    const outer = t, mark = top; t = on;
+    try { if (spare.length < 8) spare.push(newTarget()); hooked(inv, list); } finally { t = outer; top = mark; }
+  } catch (e) { log(`hook: ${describeError(e)}`); } finally { aim(undefined, on); spare.push(on); }
+}
+function hooked(inv, list) {
+  let x = call(inv, 'o', S.target); if (list.some(h => h.meta) && isClass(x)) x = raw(call(inv, 'q', S.target));
+  const h = choose(t, x, list, null);
+  if (!h) return;
+  const set = (at, i) => call(inv, 'q', S['setArgument:atIndex:'], at, 'q', i + 2);
+  const from = (what, index, type, fields) => { const at = zeros(sizeOf(fields)); call(inv, 'q', S[what], at, 'q', index); return [at, finish({ ret: type }, load(at, type, fields))]; };
+  const entry = { h, x, thread: null }; active.push(entry);
+  let called = false, ended = false, last;
+  try {
+    const self = take(x), layers = [...h.layers], before = h.args.map((type, i) => from('getArgument:atIndex:', i + 2, type, h.fields[i])), now = before.map(b => b[1]);
+    // The later a hook was made the further outside it is, whichever script made it. -1 is the method itself.
+    const step = (n, args) => {
+      if (n < 0) {
+        let changed = false;
+        args.forEach((v, i) => { if (v !== now[i]) { set(v === before[i][1] ? before[i][0] : store(convert(h.args[i], h.fields[i], v), h.args[i], h.fields[i]), i); now[i] = v; changed = true; } });
+        if (changed) call(inv, 'q', S.retainArguments);
+        called = true; original(t, inv, h);
+        return last = h.ret[0] === 'v' ? undefined : from('getReturnValue:', 0, h.ret, h.retFields)[1];
+      }
+      const layer = layers[n]; if (!layer.on) return step(n - 1, args);
+      if (layer.value !== undefined) return layer.value || (h.ret[0] === 'v' ? undefined : '@#*^'.includes(h.ret[0]) ? null : 0);
+      let asked = false, got;
+      const orig = (...given) => {
+        if (ended) throw new Error('orig() was called after the hook');
+        asked = true; return got = step(n - 1, args.map((v, i) => i < given.length ? given[i] : v));
+      };
+      try { return layer.fn(self, orig, ...args); } catch (e) { log(`${layer.what}: ${describeError(e)}`, layer.script); return asked ? got : step(n - 1, args); }
+    };
+    const result = step(layers.length - 1, now.slice());
+    if (h.ret[0] !== 'v' && result !== undefined && !(called && result === last && !isCF(h.ret))) call(inv, 'q', S['setReturnValue:'], store(convert(h.ret, h.retFields, result), h.ret, h.retFields));
+  } finally { ended = true; active.splice(active.indexOf(entry), 1); }
+}
+function prepareHooks() {
+  if (route) return route;
+  const app = call(classNamed('UIApplication'), 'o', sel('sharedApplication')), appClass = raw(call(app, 'q', S.class)), global = sel('globalObject'), lookUp = sel('objectForKeyedSubscript:');
+  const imp = (c, s) => keep(c_('class_getMethodImplementation', c, s).at);
+  const forward = imp(NSObject, c_('sel_registerName', 'cyanideNotAMethod')), ask = imp(classNamed('JSContext'), lookUp), shared = imp(c_('object_getClass', classNamed('UIApplication')), sel('sharedApplication'));
+  if (same(ask, forward) || same(shared, forward)) throw new Error('hooks do not work on this iOS');
+  classNamed.NSThread = classNamed('NSThread');
+  while (spare.length < 16) spare.push(newTarget());
+  sleeper = newTarget(); sleepFor = sel('sleepForTimeInterval:'); isOwn(sleepFor); aim(classNamed.NSThread, sleeper);
+  // `allocate` stays, and with it the prototype all invocations share.
+  Object.defineProperty(Object.getPrototypeOf(allocate), Symbol.toPrimitive, { value() { entered(this); return ''; }, configurable: true });
+  const holder = infos.get(newHolder()).x, get = invocation(signature(holder, K.localObject), K.localObject), at = zeros(8); holder.cyanideFunction({});
+  call(get, 'q', S['invokeWithTarget:'], holder, 'o'); call(get, 'q', S['getReturnValue:'], at);
+  c_('objc_setAssociatedObject', app, global, new Slot(at), 1); holder.setLocalObject(undefined);
+  c_('class_addMethod', appClass, global, cFunction('objc_getAssociatedObject'), '@@:'); c_('class_addMethod', appClass, lookUp, ask, '@@:@');
+  return route = { app, global, forward, ask, shared, one: keep(number64(1)), forwards: [NSObject, c_('object_getClass', NSObject)].map(c => [sel('forwardInvocation:'), sel('forwardingTargetForSelector:')].map(s => [s, imp(c, s)])) };
+}
+const UNTOUCHABLE = /^(retain|release|autorelease|retainCount|dealloc|\.cxx_destruct|_tryRetain|_isDeallocating|allowsWeakReference|retainWeakReference|alloc|allocWithZone:|new|load|initialize|class|superclass|self|isProxy|isKindOfClass:|isSubclassOfClass:|respondsToSelector:|methodSignatureForSelector:|instanceMethodSignatureForSelector:|forwardInvocation:|forwardingTargetForSelector:|doesNotRecognizeSelector:|performSelector:.*|globalObject|objectForKeyedSubscript:)$/;
+// What the way into a script itself uses.
+const NEEDED = /^(NSObject|NSProxy|NSInvocation|NSMethodSignature|NSValue|NSNumber|NSData|NSString|NSArray|NSThread|NSItemProvider|UIDragItem|JS\w+|CyanideScript\w+)$/;
+function install(script, what, name, selector, value) {
+  const plain = name.replace(/^[+-]/, ''), meta = name[0] === '+', s = sel(selector), no = why => { log(`${what}: ${why}`, script); return null; };
+  const c = classNamed(plain); if (!c) return no('SpringBoard has no such class');
+  if (UNTOUCHABLE.test(selector) || NEEDED.test(plain)) return no('this method cannot be hooked');
+  const mark = top;
+  try {
+    const sig = s ? call(c, 'o', S[meta ? 'methodSignatureForSelector:' : 'instanceMethodSignatureForSelector:'], s) : null; if (!sig) return no('no such method');
+    const { app, global, forward, ask, shared, forwards } = prepareHooks();
+    const [ret, , , ...args] = typesOf(sig), h = { c, meta, s, ret, args, fields: args.map(fieldsIf), retFields: fieldsIf(ret), layers: [] };
+    if (value !== undefined && !(value ? 'Bc' : 'vBcCsSiIlLqQ@#*^').includes(ret[0])) return no(`a result of type ${ret} cannot be ${value}`);
+    const list = hooks.get(s) || [], before = list.find(h => h.meta === meta && h.c === c); if (before) return before;
+    h.of = meta ? keep(c_('object_getClass', c).at) : c;
+    const method = c_('class_getInstanceMethod', h.of, s); if (isZero(method.at)) return no('no such method');
+    if (!forwards[+meta].every(([f, imp]) => { const now = c_('class_getMethodImplementation', h.of, f); return same(now, imp) || same(now, ask); })) return no('the class forwards messages itself');
+    h.types = keep(c_('method_getTypeEncoding', method).at); h.alias = keep(c_('sel_registerName', `cyanide ${name} ${selector}`).at);
+    // Still forwarded: a script before this one ended without giving it back. Then the original is under its other name.
+    const now = c_('method_getImplementation', method); if (!same(now, forward)) c_('class_replaceMethod', h.of, h.alias, now, h.types);
+    h.orig = keep(c_('class_getMethodImplementation', h.of, h.alias).at); if (same(h.orig, forward)) return no('its original is gone');
+    c_('class_addMethod', h.of, global, shared, '@@:'); c_('class_addMethod', h.of, sel('forwardInvocation:'), ask, 'v@:@');
+    const at = list.findIndex(o => (call(c, 'i', S['isSubclassOfClass:'], o.c, 'o') & 255) !== 0); list.splice(at < 0 ? list.length : at, 0, h); hooks.set(s, list);
+    c_('class_replaceMethod', h.of, s, forward, h.types);
+    return h;
+  } catch (e) { return no(describeError(e)); } finally { top = mark; }
+}
+const fieldsIf = type => type[0] === '{' ? fieldsOf(type) : null;
+// A layer belongs to one script and goes with it. The last one to go gives the method back.
+function layer(script, what, name, selector, extra) {
+  const h = install(script, what, String(name), String(selector), extra.value); if (!h) return null;
+  const l = { script, what, on: true, ...extra }; h.layers.push(l); return l;
+}
+function unhook(script) {
+  const mark = top;
+  for (const [s, list] of hooks) {
+    for (const h of [...list]) {
+      const had = h.layers.length; h.layers = h.layers.filter(l => l.script !== script); if (h.layers.length || !had) continue;
+      guard(script, 'unhook', () => { c_('class_replaceMethod', h.of, h.s, h.orig, h.types); });
+      list.splice(list.indexOf(h), 1); for (const kept of [h.of, h.types, h.alias, h.orig]) if (kept instanceof Slot) slots.push(kept.at);
+    }
+    if (!list.length) hooks.delete(s);
+  }
+  top = mark;
+}
+const hook = (script, name, selector, fn) => !!layer(script, `hook ${name} ${selector}`, name, selector, { fn });
+function always(script, name, selector, value) {
+  const l = layer(script, `always ${name} ${selector}`, name, selector, { value: value ? 1 : 0 }); if (!l) return null;
+  return on => { l.on = !!on; };
+}
+// shortcut: filters on the main thread only; put the predicate into entered() if a script needs it elsewhere.
+function filter(script, name, selector, n, format) {
+  let on = true; const p = cls('NSPredicate').predicateWithFormat_argumentArray_(String(format), null);
+  if (!hook(script, name, selector, (self, orig, ...args) => {
+    if (!on || !Array.isArray(args[n])) return orig();
+    args[n] = args[n].filter(e => p.evaluateWithObject_(e)); return orig(...args);
+  })) return null;
+  return value => { on = !!value; };
+}
+function whenGone({ gone }, obj, selector, arg) {
   if (!infos.has(obj)) return;
   // shortcut: only the last 300 are kept, so views that are gone don't pile up; raise it if a script changes more at once.
   let m = gone.get(obj); gone.delete(obj); gone.set(obj, m = m || new Map()); m.set(String(selector), Number(arg) || 0);
   if (gone.size > 300) gone.delete(gone.keys().next().value);
 }
-Object.assign(g, {
-  cls, views, hook, whenGone,
-  after: (seconds, fn) => { timer(seconds, fn, false); }, every: (seconds, fn) => timer(seconds, fn, true),
-  pref: key => { const v = prefs[String(key)]; return v === undefined ? null : v; },
-  onPrefs: fn => { onPrefs.push(fn); }, onSwitch: fn => { onSwitch.push(fn); },
-  log: (...a) => log(a.map(x => typeof x === 'string' ? x : infos.has(x) ? String(x) : JSON.stringify(x)).join(' ')),
+// What a script finds. They are arguments of a function around it, so two scripts can use the same names.
+const interfaceFor = (script, device) => ({
+  cls, views, device,
+  hook: (...a) => hook(script, ...a), always: (...a) => always(script, ...a), filter: (...a) => filter(script, ...a), whenGone: (...a) => whenGone(script, ...a),
+  after: (seconds, fn) => { timer(script, seconds, fn, false); }, every: (seconds, fn) => timer(script, seconds, fn, true),
+  pref: key => { const v = script.prefs[String(key)]; return v === undefined ? null : v; },
+  onPrefs: fn => { script.onPrefs.push(fn); }, onSwitch: fn => { script.onSwitch.push(fn); },
+  log: (...a) => log(a.map(x => typeof x === 'string' ? x : infos.has(x) ? String(x) : JSON.stringify(x)).join(' '), script),
 });
 
 // ---- Cyanide's side: a request and its answer travel as JSON in `box` ----
+const ask = (s, sig, target) => { const inv = invocation(sig, s), at = zeros(8); if (target instanceof Raw) call(inv, 'q', S['invokeWithTarget:'], target); else { call(inv, 'q', S['setArgument:atIndex:'], target, 'q', 0); call(inv, 'q', S.invoke); } call(inv, 'q', S['getReturnValue:'], at); return at; };
+const context = () => { const C = classNamed('JSContext'), s = sel('currentContext'); return ask(s, signature(C, s), C); };
+// Nothing runs here after a script was stopped, so nothing would ever let go of what it still holds, this context included.
+function collect() {
+  const s = sel('JSGlobalContextRef'), sig = call(classNamed('JSContext'), 'o', S['instanceMethodSignatureForSelector:'], s);
+  c_('JSSynchronousGarbageCollectForDebugging', new Slot(ask(s, sig, context())));
+}
+function end(script) {
+  for (const fn of script.onSwitch) guard(script, 'onSwitch', fn, false);
+  unhook(script);
+  for (const [obj, m] of script.gone) for (const [s, arg] of m) guard(script, 'whenGone', () => send(infos.get(obj), s, s.includes(':') ? [arg] : []));
+  for (const stop of [...script.timers]) guard(script, 'stop', stop);
+  scripts.delete(script.id);
+}
 const requests = {
-  start(q) {
+  list: () => ({ version: K.version }),
+  start({ id, hash, name, prefs, script: source, device }) {
+    if (scripts.has(id)) end(scripts.get(id));
     const screen = cls('UIScreen').mainScreen(), [, , width, height] = screen.bounds();
-    g.device = { ...q.device, width, height, scale: screen.scale() };
-    prefs = q.prefs; running = q.id; // Unlike eval(), this way errors come with their line. They are thrown here.
-    call(infos.get(cls('JSContext').currentContext()).x, 'q', sel('evaluateScript:withSourceURL:'), q.script, 'o', call(classNamed('NSURL'), 'o', sel('URLWithString:'), 'tweak.js', 'o'), 'o');
+    const script = { id, hash, name, prefs, onPrefs: [], onSwitch: [], gone: new Map(), timers: new Set() }, given = interfaceFor(script, { ...device, width, height, scale: screen.scale() });
+    scripts.set(id, script);
+    try {
+      // Unlike eval(), this way errors come with their line. They are thrown here. The context must not become an object
+      // of its own scripts, or neither would ever go.
+      const C = classNamed('JSContext'), run = sel('evaluateScript:withSourceURL:'), at = context(), code = `__cyScript = function (${Object.keys(given).join(', ')}) { ${source}\n};`;
+      const inv = invocation(call(C, 'o', S['instanceMethodSignatureForSelector:'], run), run), args = addresses([code, call(classNamed('NSURL'), 'o', sel('URLWithString:'), 'tweak.js', 'o')]);
+      [at, null, args, args + 8].forEach((from, i) => { if (from) call(inv, 'q', S['setArgument:atIndex:'], from, 'q', i); });
+      call(inv, 'q', S.invoke);
+      const fn = g.__cyScript; delete g.__cyScript; fn(...Object.values(given));
+    } catch (e) { end(script); throw e; }
   },
-  prefs(q) { if (q.id !== running) throw new Error('another script is running'); prefs = q.prefs; for (const fn of onPrefs) guard('onPrefs', fn); },
+  prefs({ id, hash, prefs }) {
+    const script = scripts.get(id); if (!script || script.hash !== hash) throw new Error('not running');
+    script.prefs = prefs; for (const fn of script.onPrefs) guard(script, 'onPrefs', fn);
+  },
   log() {},
-  stop() {
-    running = null; hooks.length = 0;
-    for (const fn of onSwitch) guard('onSwitch', fn, false);
-    for (const [obj, m] of gone) for (const [s, arg] of m) guard('whenGone', () => send(infos.get(obj), s, s.includes(':') ? [arg] : []));
-    gone.clear(); for (const stop of [...timers]) guard('stop', stop);
+  stop({ id }) {
+    for (const script of id === undefined ? [...scripts.values()] : [scripts.get(id)]) if (script) end(script);
+    if (!scripts.size && route) guard(null, 'hooks', () => { c_('objc_setAssociatedObject', route.app, route.global, 0, 1); route = null; });
+    release(); guard(null, 'collect', collect); return { left: scripts.size };
   },
 };
 g.__cyanide = () => {
-  const answer = {};
-  try { const q = JSON.parse(box.cyoqq(K.localObject, 0, 0)); requests[q.do](q); } catch (e) { answer.error = describeError(e); }
+  let answer = {}; const mark = top;
+  try { const q = JSON.parse(box.cyoqq(K.localObject, 0, 0)); answer = requests[q.do](q) || {}; } catch (e) { answer.error = describeError(e); } finally { top = mark; }
   aim(undefined); answer.log = lines.splice(0).map(l => l.slice(0, 300));
   // Cyanide reads this back into a fixed buffer.
   const ascii = () => JSON.stringify(answer).replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -651,16 +872,17 @@ static void cy_set_global(uint64_t context, const char *name, uint64_t object)
 static uint64_t cy_association(const char *key) { return cy_c("objc_getAssociatedObject", r_class("JSContext"), r_sel(key), 0, 0, 0); }
 static void cy_associate(const char *key, uint64_t object) { cy_c("objc_setAssociatedObject", r_class("JSContext"), r_sel(key), object, 0x301, 0); }
 
-static bool cy_ask(NSDictionary *question)
+// nil if there was no answer.
+static NSDictionary *cy_answer(NSDictionary *question)
 {
     uint64_t context = cy_association("cyanideContext"), box = cy_association("cyanideBox");
     NSData *json = [NSJSONSerialization dataWithJSONObject:question options:0 error:nil];
-    if (!context || !box || !json) return false;
+    if (!context || !box || !json) return nil;
     uint64_t s = cy_string([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]);
-    if (!s) return false;
+    if (!s) return nil;
     r_msg2_main(box, "setLocalObject:", s, 0, 0, 0);
     r_release(s);
-    if (!cy_evaluate(context, @"__cyanide()")) return false;
+    if (!cy_evaluate(context, @"__cyanide()")) return nil;
 
     char text[4096];
     uint64_t answer = r_msg2_main_retained(box, "localObject");
@@ -669,11 +891,22 @@ static bool cy_ask(NSDictionary *question)
     if (characters && remote_read_string(characters, text, sizeof(text)))
         said = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:text length:strlen(text)] options:0 error:nil];
     if (answer) r_release(answer);
-    if (![said isKindOfClass:NSDictionary.class] || !said[@"log"]) return false;
+    if (![said isKindOfClass:NSDictionary.class] || !said[@"log"]) return nil;
     for (id line in said[@"log"]) log_user("[JS] %s\n", [line description].UTF8String);
-    if (said[@"error"] && ![question[@"do"] isEqual:@"prefs"]) log_user("[JS ERROR] %s\n", [said[@"error"] description].UTF8String);
-    return !said[@"error"];
+    if (said[@"error"] && [question[@"do"] isEqual:@"start"])
+        log_user("[JS ERROR] %s%s%s\n", [question[@"name"] UTF8String], [question[@"name"] length] ? ": " : "", [said[@"error"] description].UTF8String);
+    return said;
 }
+
+static bool cy_ask(NSDictionary *question)
+{
+    NSDictionary *said = cy_answer(question);
+    return said && !said[@"error"];
+}
+
+static NSString *jinsb_sha256(NSData *data);
+// Of the script side, to know one that an older Cyanide left running.
+static NSString *cy_version(void) { return [jinsb_sha256([NSData dataWithBytes:kPrelude length:strlen(kPrelude)]) substringToIndex:12]; }
 
 static bool cy_open(void)
 {
@@ -690,6 +923,9 @@ static bool cy_open(void)
         if (!memory || memory >= 1ULL << 53) return false;
         cy_c("objc_setAssociatedObject", contextClass, r_sel("cyanideMemory"), memory, 0 /* only the address */, 0);
     }
+    // Where the script side gets every other function from.
+    uint64_t dlsymAddress = cy_symbol("dlsym");
+    if (!dlsymAddress || !remote_write(memory + 8, &dlsymAddress, sizeof(dlsymAddress))) return false;
     uint64_t constants[] = { r_sel(CY_TO_SELECTOR), r_sel(CY_TO_CLASS), r_sel("performSelector:withObject:withObject:"),
                              r_sel("setLocalObject:"), r_sel("localObject"), r_sel("respondsToSelector:") };
     for (int i = 0; i < 6; i++) if (!constants[i] || constants[i] >= 1ULL << 53) return false;
@@ -699,9 +935,10 @@ static bool cy_open(void)
     if (ok) {
         cy_set_global(context, "__cyTarget", target);
         cy_set_global(context, "__cyBox", box);
-        NSString *K = [NSString stringWithFormat:@"{memory:%llu,selector:%llu,classNamed:%llu,perform:%llu,setLocalObject:%llu,localObject:%llu,respondsToSelector:%llu}",
-                       memory, constants[0], constants[1], constants[2], constants[3], constants[4], constants[5]];
-        NSString *prelude = [[@(kPrelude) stringByReplacingOccurrencesOfString:@"@CLASS@" withString:@CY_HOLDER]
+        NSString *K = [NSString stringWithFormat:@"{version:'%@',memory:%llu,selector:%llu,classNamed:%llu,perform:%llu,setLocalObject:%llu,localObject:%llu,respondsToSelector:%llu}",
+                       cy_version(), memory, constants[0], constants[1], constants[2], constants[3], constants[4], constants[5]];
+        NSString *prelude = [[[@(kPrelude) stringByReplacingOccurrencesOfString:@"@CLASS@" withString:@CY_HOLDER]
+                              stringByReplacingOccurrencesOfString:@"@TARGET@" withString:@CY_TARGET]
                              stringByReplacingOccurrencesOfString:@"})(%s);" withString:[NSString stringWithFormat:@"})(%@);", K]];
         ok = cy_evaluate(context, prelude);
         cy_associate("cyanideContext", context);
@@ -773,52 +1010,76 @@ static NSString *jinsb_system(void)
 
 static BOOL jinsb_device_is_duo(void) { return [jinsb_model() isEqualToString:@"iPhone19,4"]; }
 
-bool jinsb_is_running(void)
+NSArray<NSString *> *jinsb_running(void)
 {
-    return [NSUserDefaults.standardUserDefaults boolForKey:kRunningKey];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSArray *ids = [d stringArrayForKey:kRunningKey] ?: @[];
+    // Up to 2.0.11's first builds there was only one, without a name.
+    return [d boolForKey:kOldRunningKey] ? [ids arrayByAddingObject:@"old"] : ids;
 }
 
-bool jinsb_apply_in_session(NSString *script, NSDictionary<NSString *, NSString *> *values)
+static void jinsb_note_running(NSArray<NSString *> *ids)
 {
-    NSString *identifier = jinsb_sha256([script dataUsingEncoding:NSUTF8StringEncoding]);
-    NSDictionary *prefs = jinsb_typed_values(script, values);
-    if (cy_association("cyanideContext")) {
-        if (cy_ask(@{ @"do": @"prefs", @"id": identifier, @"prefs": prefs })) {
-            log_user("[JS Engine] The script is running; its settings were updated.\n");
-            return true;
-        }
-        if (!jinsb_stop_in_session()) return false;
-    }
+    [NSUserDefaults.standardUserDefaults setObject:ids forKey:kRunningKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:kOldRunningKey];
+}
 
-    if (!cy_open()) {
+static NSArray<NSString *> *jinsb_running_except(NSString *identifier)
+{
+    return [jinsb_running() filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF != %@ AND SELF != 'old'", identifier]];
+}
+
+// Stops everything if what runs is another version's, which can't be told apart by script.
+static bool cy_is_current(void)
+{
+    if (!r_class("JSContext") || !cy_association("cyanideContext")) return false;
+    if ([cy_answer(@{ @"do": @"list" })[@"version"] isEqual:cy_version()]) return true;
+    jinsb_stop_in_session(nil);
+    return false;
+}
+
+bool jinsb_apply_in_session(NSString *identifier, NSString *name, NSString *script, NSDictionary<NSString *, NSString *> *values)
+{
+    NSString *hash = jinsb_sha256([script dataUsingEncoding:NSUTF8StringEncoding]);
+    NSDictionary *prefs = jinsb_typed_values(script, values);
+    const bool current = cy_is_current();
+    if (current && cy_ask(@{ @"do": @"prefs", @"id": identifier, @"hash": hash, @"prefs": prefs })) {
+        log_user("[JS Engine] %s is running; its settings were updated.\n", name.length ? name.UTF8String : "The script");
+        return true;
+    }
+    if (!current && !cy_open()) {
         log_user("[JS Engine] SpringBoard couldn't be prepared for this script.\n");
         cy_close();
         return false;
     }
-    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kRunningKey];
-    bool ok = cy_ask(@{ @"do": @"start", @"id": identifier, @"prefs": prefs, @"script": script,
-                        @"device": @{ @"model": jinsb_model(), @"system": jinsb_system(),
-                                      @"duo": @(jinsb_device_is_duo()) } });
-    if (!ok) {
-        jinsb_stop_in_session();
+    jinsb_note_running([jinsb_running_except(identifier) arrayByAddingObject:identifier]);
+    if (!cy_ask(@{ @"do": @"start", @"id": identifier, @"hash": hash, @"name": name ?: @"", @"prefs": prefs, @"script": script,
+                   @"device": @{ @"model": jinsb_model(), @"system": jinsb_system(), @"duo": @(jinsb_device_is_duo()) } })) {
+        jinsb_stop_in_session(identifier);
         return false;
     }
-    // Scripts often begin after a second or two. What they say then belongs into this log.
-    usleep(2000000);
-    cy_ask(@{ @"do": @"log" });
-    log_user("[JS Engine] The script runs in SpringBoard now. Cyanide can be closed.\n");
+    log_user("[JS Engine] %s runs in SpringBoard now. Cyanide can be closed.\n", name.length ? name.UTF8String : "The script");
     return true;
 }
 
-bool jinsb_stop_in_session(void)
+void jinsb_log_in_session(void)
+{
+    if (!jinsb_running().count) return;
+    usleep(2000000);
+    cy_ask(@{ @"do": @"log" });
+}
+
+bool jinsb_stop_in_session(NSString *identifier)
 {
     bool ok = true;
     if (r_class("JSContext") && cy_association("cyanideContext")) {
-        ok = cy_ask(@{ @"do": @"stop" });
-        cy_close();
-        log_user("[JS Engine] The script in SpringBoard was stopped.\n");
+        NSDictionary *said = cy_answer(identifier ? @{ @"do": @"stop", @"id": identifier } : @{ @"do": @"stop" });
+        ok = said && !said[@"error"];
+        // No number: an older version's, which has only one script.
+        if (!identifier || ![said[@"left"] intValue]) cy_close();
+        log_user("[JS Engine] Stopped %s in SpringBoard.\n", identifier ? "a script" : "all scripts");
     }
-    if (r_last_call_ok()) [NSUserDefaults.standardUserDefaults setBool:NO forKey:kRunningKey];
+    if (r_last_call_ok()) jinsb_note_running(identifier ? jinsb_running_except(identifier) : @[]);
     return ok;
 }
 

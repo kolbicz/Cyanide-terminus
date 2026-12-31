@@ -7,7 +7,6 @@
 #import "PackageQueue.h"
 #import "../SettingsViewController.h"
 #import "../LogTextView.h"
-#import "../tweaks/QuickLoader.h"
 #import "../tweaks/RepoTweaks.h"
 #import "../tweaks/jinsb.h"
 #import <math.h>
@@ -119,7 +118,7 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
     return repotweaks_native_enabled_key(self.repoURL, self.repoTweakID);
 }
 
-- (BOOL)repoTweakUsesQuickLoader
+- (BOOL)repoTweakIsScript
 {
     return self.kind == PackageInstallKindRepoTweak && self.repoNativeEnabledKey.length == 0;
 }
@@ -182,8 +181,6 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
                 NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 17) {
                 return NO;
             }
-            if ([self.enabledKey isEqualToString:kSettingsQuickLoaderEnabled] &&
-                quickloader_is_driven_by_repo_tweak()) return NO;
             return [d boolForKey:self.enabledKey];
         case PackageInstallKindDirectTool:
             return NO;
@@ -191,8 +188,7 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
             if (self.repoNativeEnabledKey.length > 0) {
                 return [d boolForKey:self.repoNativeEnabledKey];
             }
-            return [d boolForKey:kSettingsQuickLoaderEnabled] &&
-                   quickloader_is_repo_tweak_installed(self.repoURL, self.repoTweakID);
+            return [d boolForKey:kSettingsRepoTweaksEnabled] && repotweaks_tweak_is_installed(self.repoURL, self.repoTweakID);
     }
 }
 
@@ -202,13 +198,9 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
         if (self.repoNativeEnabledKey.length > 0) {
             return self.isInstalled && settings_tweak_needs_apply(self.repoNativeEnabledKey);
         }
-        return self.isInstalled && settings_tweak_needs_apply(kSettingsQuickLoaderEnabled);
+        return self.isInstalled && settings_tweak_needs_apply(kSettingsRepoTweaksEnabled);
     }
     if (self.kind != PackageInstallKindToggle || !self.enabledKey) return NO;
-    if ([self.enabledKey isEqualToString:kSettingsQuickLoaderEnabled] &&
-        quickloader_is_driven_by_repo_tweak()) {
-        return NO;
-    }
     if (self.isInstallDisabled) return NO;
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     return [d boolForKey:self.enabledKey] && settings_tweak_needs_apply(self.enabledKey);
@@ -251,10 +243,7 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
 
             NSString *nativeKey = self.repoNativeEnabledKey;
             if (nativeKey.length > 0) {
-                if (quickloader_is_repo_tweak_installed(self.repoURL, self.repoTweakID)) {
-                    quickloader_clear_repo_tweak_if_matches(self.repoURL, self.repoTweakID);
-                    [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
-                }
+                repotweaks_uninstall_tweak(self.repoURL, self.repoTweakID);
                 if (installed) {
                     [self syncRepoTweakOptionsToNativeSettings];
                     [d setBool:YES forKey:nativeKey];
@@ -271,13 +260,9 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
             }
 
             if (!installed) {
-                BOOL wasCurrent = quickloader_is_repo_tweak_installed(self.repoURL, self.repoTweakID);
-                quickloader_clear_repo_tweak_if_matches(self.repoURL, self.repoTweakID);
-                if (wasCurrent) {
-                    [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
-                    [d synchronize];
-                    log_user("[INSTALLER] Removed QuickLoader repo tweak: %s\n", self.name.UTF8String);
-                }
+                repotweaks_uninstall_tweak(self.repoURL, self.repoTweakID);
+                [d synchronize];
+                log_user("[INSTALLER] Removed repo tweak: %s\n", self.name.UTF8String);
                 return YES;
             }
 
@@ -300,24 +285,16 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
                 return NO;
             }
             if (PackageRepoScriptRequiresNativeBridge(rawScript)) {
-                log_user("[INSTALLER] Cannot install %s through QuickLoader: this repo script needs a native injection backend.\n",
+                log_user("[INSTALLER] Cannot install %s: this repo script needs a native injection backend.\n",
                          self.name.UTF8String);
                 return NO;
             }
 
-            NSDictionary *values = [d dictionaryForKey:repotweaks_values_defaults_key(self.repoURL, self.repoTweakID)] ?: @{};
-            if (quickloader_save_repo_tweak(self.repoURL, self.repoTweakID, self.name, rawScript, values)) {
-                [d setBool:YES forKey:kSettingsQuickLoaderEnabled];
-                [d setBool:NO forKey:kSettingsRepoTweaksEnabled];
-                [d setBool:NO forKey:repotweaks_enabled_defaults_key(self.repoURL, self.repoTweakID)];
-                [d setObject:(self.version ?: @"") forKey:versionKey];
-                settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
-                [d synchronize];
-                log_user("[INSTALLER] Pending QuickLoader install prepared: %s\n", self.name.UTF8String);
-                return YES;
-            }
-            log_user("[INSTALLER] Failed to prepare QuickLoader script for %s.\n", self.name.UTF8String);
-            return NO;
+            repotweaks_install_tweak(self.repoURL, self.repoTweakID, rawScript);
+            [d setObject:(self.version ?: @"") forKey:versionKey];
+            [d synchronize];
+            log_user("[INSTALLER] Repo tweak install prepared: %s\n", self.name.UTF8String);
+            return YES;
         }
     }
     return YES;

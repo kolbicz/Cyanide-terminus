@@ -307,29 +307,6 @@ static BOOL QueuePackageIsHideHomeBar(Package *pkg)
         [out addObject:p];
     }
 
-    BOOL hasRepoTweakUsingQL = NO;
-    for (Package *p in installs) {
-        if (p.kind == PackageInstallKindRepoTweak && p.repoTweakUsesQuickLoader) {
-            hasRepoTweakUsingQL = YES;
-            break;
-        }
-    }
-    if (!hasRepoTweakUsingQL) {
-        for (Package *p in out) {
-            if (p.kind == PackageInstallKindRepoTweak && p.repoTweakUsesQuickLoader) {
-                hasRepoTweakUsingQL = YES;
-                break;
-            }
-        }
-    }
-    if (hasRepoTweakUsingQL) {
-        NSMutableArray<Package *> *filtered = [NSMutableArray arrayWithCapacity:out.count];
-        for (Package *p in out) {
-            if ([p.enabledKey isEqualToString:kSettingsQuickLoaderEnabled]) continue;
-            [filtered addObject:p];
-        }
-        return filtered;
-    }
     return out;
 }
 

@@ -19,8 +19,8 @@ typedef NS_ENUM(NSInteger, PackageInstallKind) {
     PackageInstallKindDirectTool = 5,
 
     // Dynamic package fetched from a RepoTweaks source. Known repo IDs can map
-    // to Cyanide's native tweak backends; other compatible JS snippets are
-    // imported into QuickLoader and applied through the normal run-actions path.
+    // to Cyanide's native tweak backends; the others are scripts RepoTweaks
+    // runs, applied through the normal run-actions path.
     PackageInstallKindRepoTweak = 6,
 };
 
@@ -42,7 +42,7 @@ typedef NS_ENUM(NSInteger, PackageInstallKind) {
 @property (nonatomic, readonly, copy, nullable) NSString *repoScriptURL;
 @property (nonatomic, readonly, copy, nullable) NSString *repoName;
 @property (nonatomic, readonly, copy, nullable) NSString *repoNativeEnabledKey;
-@property (nonatomic, readonly, assign) BOOL repoTweakUsesQuickLoader;
+@property (nonatomic, readonly, assign) BOOL repoTweakIsScript;
 @property (nonatomic, readonly, assign) BOOL isJinsb;
 // The jinsb tweak that installing this activates: itself, or the script loaded
 // in QuickLoader. nil if it isn't one.

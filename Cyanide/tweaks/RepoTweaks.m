@@ -5,7 +5,6 @@
 #import <JavaScriptCore/JavaScriptCore.h>
 #import "RepoTweaks.h"
 #import "jinsb.h"
-#import "QuickLoader.h"
 #import "remote_objc.h"
 #import "../TaskRop/RemoteCall.h"
 #import "../LogTextView.h"
@@ -254,6 +253,10 @@ NSString *repotweaks_storage_key(NSString *repoURL, NSString *tweakId) {
         [hex appendFormat:@"%02x", digest[i]];
     }
     return hex;
+}
+
+static NSString *repotweaks_installed_script_key(NSString *repoURL, NSString *tweakId) {
+    return [@"RepoTweakInstalledScript_" stringByAppendingString:repotweaks_storage_key(repoURL, tweakId)];
 }
 
 NSString *repotweaks_enabled_defaults_key(NSString *repoURL, NSString *tweakId) {
@@ -648,7 +651,7 @@ static void repotweaks_migrate_source(NSUserDefaults *d, NSMutableArray *urls,
     NSDictionary *old = [caches[fromURL] isKindOfClass:NSDictionary.class] ? caches[fromURL] : nil;
     NSArray *tweaks = [old[@"tweaks"] isKindOfClass:NSArray.class] ? old[@"tweaks"] : @[];
     NSArray<NSString *> *prefixes = @[ @"RepoTweakEnabled_", @"RepoTweakScript_", @"RepoTweakValues_",
-                                       @"RepoTweakInstalledVersion_", @"RepoTweakSeen_" ];
+                                       @"RepoTweakInstalledScript_", @"RepoTweakInstalledVersion_", @"RepoTweakSeen_" ];
     NSUInteger moved = 0;
     for (NSDictionary *tweak in tweaks) {
         if (![tweak isKindOfClass:NSDictionary.class]) continue;
@@ -666,9 +669,6 @@ static void repotweaks_migrate_source(NSUserDefaults *d, NSMutableArray *urls,
             moved++;
         }
     }
-    // QuickLoader remembers which source its current script came from.
-    if ([[d stringForKey:@"QuickLoaderSourceRepoURL"] isEqualToString:fromURL])
-        [d setObject:toURL forKey:@"QuickLoaderSourceRepoURL"];
     [urls removeObject:fromURL];
     [caches removeObjectForKey:fromURL];
     if (![urls containsObject:toURL]) [urls addObject:toURL];
@@ -994,6 +994,11 @@ bool repotweaks_run_isolated_js(NSString *tweakID, NSString *tweakName, NSString
     return ok;
 }
 
+// QuickLoader's own file is "local".
+static NSArray<NSString *> *repotweaks_running_jinsb(void) {
+    return [jinsb_running() filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF != 'local'"]];
+}
+
 bool repotweaks_apply_in_session(void) {
     repotweaks_begin_apply_generation();
 
@@ -1001,7 +1006,12 @@ bool repotweaks_apply_in_session(void) {
     NSDictionary *allRepos = repotweaks_saved_caches(d);
     if (allRepos.count == 0) return false;
 
-    bool executedAny = false;
+    // Whatever was removed since the last time, before the others start.
+    for (NSString *identifier in repotweaks_running_jinsb()) {
+        if (![d boolForKey:[@"RepoTweakEnabled_" stringByAppendingString:identifier]]) jinsb_stop_in_session(identifier);
+    }
+
+    bool executedAny = false, failedAny = false;
     for (NSString *url in allRepos) {
         if (![url isKindOfClass:NSString.class]) continue;
         NSDictionary *repoData = [allRepos[url] isKindOfClass:NSDictionary.class] ? allRepos[url] : nil;
@@ -1029,14 +1039,10 @@ bool repotweaks_apply_in_session(void) {
                 continue;
             }
 
-            NSString *scriptKey = repotweaks_script_defaults_key(url, tweakID);
-            NSString *rawJsCode = [d stringForKey:scriptKey];
+            NSString *installedCode = [d stringForKey:repotweaks_installed_script_key(url, tweakID)];
+            NSString *rawJsCode = installedCode ?: [d stringForKey:repotweaks_script_defaults_key(url, tweakID)];
             if (rawJsCode.length == 0) continue;
-            if (jinsb_is_script(rawJsCode)) {
-                log_user("[RepoTweaks] %s is a jinsb script: install it from Packages to run it.\n", tweakID.UTF8String);
-                continue;
-            }
-            if (!repotweaks_cached_script_is_current(url, tweakID)) {
+            if (!installedCode && !repotweaks_cached_script_is_current(url, tweakID)) {
                 // The feed moved on but the new script didn't download: don't
                 // run the old code under the new entry.
                 log_user("[RepoTweaks] %s: cached script is out of date (its download failed); "
@@ -1087,11 +1093,14 @@ bool repotweaks_apply_in_session(void) {
 
             [finalScript appendString:@"// -------------------------\n\n"];
             [finalScript appendString:rawJsCode];
-            bool ok = repotweaks_run_isolated_js(storageKey, tweakName, finalScript);
+            bool ok = jinsb_is_script(rawJsCode) ? jinsb_apply_in_session(storageKey, tweakName, rawJsCode, savedValues)
+                                                 : repotweaks_run_isolated_js(storageKey, tweakName, finalScript);
             executedAny = executedAny || ok;
+            failedAny = failedAny || !ok;
         }
     }
-    return executedAny;
+    if (repotweaks_running_jinsb().count) jinsb_log_in_session();
+    return executedAny && !failedAny;
 }
 
 // addIfMissing: YES only for an explicit Add Source. A refresh never puts a
@@ -1123,11 +1132,6 @@ static void repotweaks_prune_unlisted_scripts(NSUserDefaults *d,
             [listed addObject:repotweaks_storage_key(repoURL, tweakID)];
         }
     }
-    NSString *activeRepo = [d stringForKey:@"QuickLoaderSourceRepoURL"];
-    NSString *activeID = [d stringForKey:@"QuickLoaderSourceTweakID"];
-    if (activeRepo.length > 0 && activeID.length > 0)
-        [listed addObject:repotweaks_storage_key(activeRepo, activeID)];
-
     NSUInteger removed = 0;
     NSDictionary *all = [d dictionaryRepresentation];
     for (NSString *key in all) {
@@ -1190,12 +1194,68 @@ NSString *repotweaks_native_enabled_key(NSString *repoURL, NSString *tweakID) {
 // A tweak a successful refresh no longer lists, or whose source is deleted:
 // stopped and forgotten -- otherwise its running script keeps going (and
 // QuickLoader reloads it) with no package row left to uninstall it.
+void repotweaks_install_tweak(NSString *repoURL, NSString *tweakID, NSString *script) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setObject:script forKey:repotweaks_installed_script_key(repoURL, tweakID)];
+    [d setBool:YES forKey:repotweaks_enabled_defaults_key(repoURL, tweakID)];
+    [d setBool:YES forKey:kSettingsRepoTweaksEnabled];
+    settings_mark_tweak_needs_apply(kSettingsRepoTweaksEnabled);
+}
+
+void repotweaks_uninstall_tweak(NSString *repoURL, NSString *tweakID) {
+    if (!repotweaks_tweak_is_installed(repoURL, tweakID)) return;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    // Its timers here end now. What it has in SpringBoard is stopped by the
+    // next Apply: there is no session to use here.
+    repotweaks_cancel_tweak(repoURL, tweakID);
+    [d removeObjectForKey:repotweaks_enabled_defaults_key(repoURL, tweakID)];
+    [d removeObjectForKey:repotweaks_installed_script_key(repoURL, tweakID)];
+    BOOL others = NO;
+    NSDictionary *all = d.dictionaryRepresentation;
+    for (NSString *key in all) others = others || ([key hasPrefix:@"RepoTweakEnabled_"] && [d boolForKey:key]);
+    if (!others) [d setBool:NO forKey:kSettingsRepoTweaksEnabled];
+    settings_mark_tweak_needs_apply(kSettingsRepoTweaksEnabled);
+}
+
+BOOL repotweaks_tweak_is_installed(NSString *repoURL, NSString *tweakID) {
+    return repoURL.length && tweakID.length &&
+           [NSUserDefaults.standardUserDefaults boolForKey:repotweaks_enabled_defaults_key(repoURL, tweakID)];
+}
+
+BOOL repotweaks_tweak_has_changed_script(NSString *repoURL, NSString *tweakID) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (!repotweaks_tweak_is_installed(repoURL, tweakID)) return NO;
+    NSString *installed = [d stringForKey:repotweaks_installed_script_key(repoURL, tweakID)];
+    NSString *cached = [d stringForKey:repotweaks_script_defaults_key(repoURL, tweakID)];
+    // A cache whose download failed is not an update to offer.
+    return installed.length && cached.length && ![installed isEqualToString:cached] &&
+           repotweaks_cached_script_is_current(repoURL, tweakID);
+}
+
+void repotweaks_adopt_quickloader_tweak(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if ([d boolForKey:@"RepoTweaksAdoptedQuickLoader"]) return;
+    [d setBool:YES forKey:@"RepoTweaksAdoptedQuickLoader"];
+    // Switches of an old screen, without effect since. They must not come back on.
+    if (![d boolForKey:kSettingsRepoTweaksEnabled]) {
+        for (NSString *key in d.dictionaryRepresentation) if ([key hasPrefix:@"RepoTweakEnabled_"]) [d removeObjectForKey:key];
+    }
+    NSString *repoURL = [d stringForKey:@"QuickLoaderSourceRepoURL"], *tweakID = [d stringForKey:@"QuickLoaderSourceTweakID"];
+    if (!repoURL.length || !tweakID.length) return;
+    NSString *script = [d stringForKey:@"QuickLoaderSourceRawJS"];
+    if ([d boolForKey:kSettingsQuickLoaderEnabled] && script.length) repotweaks_install_tweak(repoURL, tweakID, script);
+    else [d removeObjectForKey:repotweaks_installed_version_key(repoURL, tweakID)];
+    [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
+    for (NSString *key in @[ @"QuickLoaderSourceRepoURL", @"QuickLoaderSourceTweakID", @"QuickLoaderSourceScriptName",
+                             @"QuickLoaderSourceRawJS", @"QuickLoaderSourceValues", @"QuickLoaderSavedJS" ]) [d removeObjectForKey:key];
+}
+
 void repotweaks_forget_tweak(NSString *repoURL, NSString *tweakID) {
     if (![repoURL isKindOfClass:NSString.class] || repoURL.length == 0 ||
         ![tweakID isKindOfClass:NSString.class] || tweakID.length == 0) return;
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     repotweaks_cancel_tweak(repoURL, tweakID);
-    quickloader_clear_repo_tweak_if_matches(repoURL, tweakID);
+    repotweaks_uninstall_tweak(repoURL, tweakID);
     NSString *storageKey = repotweaks_storage_key(repoURL, tweakID);
     // A package backed by a built-in tweak (SBCustomizer, StatBar, Powercuff)
     // turns that off too -- but only when this package is what installed it,
@@ -1206,7 +1266,6 @@ void repotweaks_forget_tweak(NSString *repoURL, NSString *tweakID) {
         [d setBool:NO forKey:nativeKey];
         log_user("[RepoTweaks] %s: turned off the built-in tweak it had switched on.\n", tweakID.UTF8String);
     }
-    [d removeObjectForKey:repotweaks_enabled_defaults_key(repoURL, tweakID)];
     [d removeObjectForKey:repotweaks_script_defaults_key(repoURL, tweakID)];
     [d removeObjectForKey:repotweaks_values_defaults_key(repoURL, tweakID)];
     [d removeObjectForKey:repotweaks_script_source_key(repoURL, tweakID)];
@@ -1438,9 +1497,20 @@ void repotweaks_refresh_repo(NSString *repoURL, void (^completion)(BOOL success,
     repotweaks_fetch_repo(repoURL, NO, nil, completion);
 }
 
+static NSString *repotweaks_source_address(NSString *typed) {
+    NSURLComponents *url = [NSURLComponents componentsWithString:[typed stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+    if (!url.host.length) return typed;          // refused later, with a reason
+    if (![url.path.pathExtension.lowercaseString isEqualToString:@"json"]) {
+        NSString *path = url.path;
+        while ([path hasSuffix:@"/"]) path = [path substringToIndex:path.length - 1];
+        url.path = [path stringByAppendingString:@"/repo.json"];
+    }
+    return url.string;
+}
+
 void repotweaks_add_repo(NSString *repoURL, void (^confirmJinsb)(NSString *repoName, dispatch_block_t add),
                          void (^completion)(BOOL success, NSString *message)) {
-    repotweaks_fetch_repo(repoURL, YES, confirmJinsb, completion);
+    repotweaks_fetch_repo(repotweaks_source_address(repoURL), YES, confirmJinsb, completion);
 }
 
 void repotweaks_download_script(NSString *repoURL, NSString *tweakId, NSString *scriptURL, void (^completion)(BOOL success)) {
@@ -1622,6 +1692,7 @@ bool repotweaks_stop_in_session(void) {
         repotweaks_abandon_js_queue_after_timeout("cleanup timeout", YES);
     }
 
+    for (NSString *identifier in repotweaks_running_jinsb()) stopped = jinsb_stop_in_session(identifier) && stopped;
     return stopped;
 }
 
@@ -1768,7 +1839,7 @@ NSUInteger repotweaks_available_update_count(void) {
 
             NSString *repoVersion = repotweaks_string_or_empty(tweak[@"version"]);
             if ((repoVersion.length && repotweaks_compare_versions(repoVersion, installedVersion) == NSOrderedDescending) ||
-                quickloader_repo_tweak_has_changed_script(url, tweakID)) {
+                repotweaks_tweak_has_changed_script(url, tweakID)) {
                 count++;
             }
         }

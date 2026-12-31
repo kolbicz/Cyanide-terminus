@@ -219,9 +219,7 @@ static NSString * const kSettingsDefaultRepoURL = @"https://raw.githubuserconten
 
 
 
-// Posted on the main queue when SpringBoard has restarted (the respring
-// overlay waits for it).
-static NSString * const kSettingsSpringBoardRestartedNotification = @"CYSpringBoardRestarted";
+NSString * const kSettingsSpringBoardRestartedNotification = @"CYSpringBoardRestarted";
 
 // A direct restart can finish while the cleanup worker is still closing the
 // SpringBoard channel. The overlay is necessarily created after that worker
@@ -1386,13 +1384,24 @@ static BOOL settings_cleanup_entry_is_js_runner(const SettingsSpringBoardTweakCl
            [entry->key isEqualToString:kSettingsRepoTweaksEnabled];
 }
 
+// A jinsb script runs in SpringBoard until it is stopped, whatever became of
+// its switch, itself or its source. QuickLoader's is "local", the others are
+// RepoTweaks'.
+static BOOL settings_key_has_jinsb(NSString *key)
+{
+    NSArray<NSString *> *running = jinsb_running();
+    BOOL local = [running containsObject:@"local"];
+    if ([key isEqualToString:kSettingsQuickLoaderEnabled]) return local;
+    return [key isEqualToString:kSettingsRepoTweaksEnabled] && running.count > (local ? 1 : 0);
+}
+
 static BOOL settings_cleanup_entry_has_runtime_state(NSUserDefaults *d,
                                                      const SettingsSpringBoardTweakCleanupEntry *entry)
 {
     if (!entry) return NO;
     if (entry->isRunning && entry->isRunning()) return YES;
     if (entry->key && settings_tweak_is_applied(entry->key)) return YES;
-    if ([entry->key isEqualToString:kSettingsQuickLoaderEnabled] && jinsb_is_running()) return YES;
+    if (settings_key_has_jinsb(entry->key)) return YES;
     (void)d;
     return NO;
 }
@@ -1839,7 +1848,8 @@ static BOOL settings_persisted_applied(NSString *key)
         settings_set_persisted_applied(key, NO);
         return NO;
     }
-    if (settings_key_is_springboard_oneshot(key)) {
+    if (settings_key_is_springboard_oneshot(key) || [key isEqualToString:kSettingsQuickLoaderEnabled] ||
+        [key isEqualToString:kSettingsRepoTweaksEnabled]) {
         // Applied to a SpringBoard that has since exited (respring, reboot)
         // means gone. Without a session, kill(pid, 0) still tells an exited
         // process (ESRCH) from one the sandbox won't signal (EPERM).
@@ -1867,9 +1877,35 @@ static NSMutableSet<NSString *> *settings_reapply_requested_set(void)
     return set;
 }
 
+// The SpringBoard that has the tweaks. A pid of -1: it has restarted.
+static NSString * const kSettingsTweakedSpringBoard = @"CyanideTweakedSpringBoard";
+
+static void settings_note_tweaked_springboard(int pid)
+{
+    [NSUserDefaults.standardUserDefaults setObject:@{ @"pid": @(pid), @"boot": settings_boot_session_uuid() ?: @"" }
+                                            forKey:kSettingsTweakedSpringBoard];
+}
+
+BOOL settings_springboard_lost_tweaks(void)
+{
+    NSDictionary *noted = [NSUserDefaults.standardUserDefaults dictionaryForKey:kSettingsTweakedSpringBoard];
+    int pid = [noted[@"pid"] intValue];
+    if (pid == 0) return NO;
+    // The sandbox answers EPERM for a process that is still there.
+    return pid < 0 || ![noted[@"boot"] isEqual:settings_boot_session_uuid() ?: @""] || (kill(pid, 0) != 0 && errno == ESRCH);
+}
+
+void settings_forget_lost_tweaks(void)
+{
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:kSettingsTweakedSpringBoard];
+}
+
 static void settings_mark_tweak_applied(NSString *key, BOOL applied)
 {
     if (!key) return;
+    // Powercuff's place is thermalmonitord.
+    if (applied && g_springboard_rc_ready && ![key isEqualToString:kSettingsPowercuffEnabled] && remote_call_current_pid() > 0)
+        settings_note_tweaked_springboard(remote_call_current_pid());
     NSMutableSet *set = settings_applied_keys_set();
     @synchronized (set) {
         if (applied) [set addObject:key];
@@ -2511,10 +2547,8 @@ static void settings_stop_springboard_tweaks_locked(const char *reason,
 // Applied, and switched off since.
 static BOOL settings_tweak_runs_though_off(NSUserDefaults *d, NSString *key)
 {
-    // A jinsb script runs in SpringBoard until it is stopped, whatever became
-    // of the QuickLoader's switch, its script or that script's source.
-    if ([key isEqualToString:kSettingsQuickLoaderEnabled] && jinsb_is_running()) {
-        return ![d boolForKey:key] || (!repotweaks_sources_enabled() && quickloader_is_driven_by_repo_tweak());
+    if (settings_key_has_jinsb(key)) {
+        return ![d boolForKey:key] || ([key isEqualToString:kSettingsRepoTweaksEnabled] && !repotweaks_sources_enabled());
     }
     return ![d boolForKey:key] && settings_tweak_is_applied(key);
 }
@@ -2555,6 +2589,7 @@ static void settings_handle_springboard_restart(void)
     // The overlay may not exist yet because the respring cleanup worker can
     // still be draining. Record the event before dispatching that cleanup.
     settings_note_respring_restart();
+    settings_note_tweaked_springboard(-1);
     // SpringBoard just (re)started. Every pointer we cached from the previous
     // SB incarnation — class addresses, selector slots, retained objects,
     // ivar offsets, the trojan thread, our shmem map — is stale. Calling
@@ -9986,31 +10021,25 @@ static BOOL settings_key_affects_package_state(NSString *key)
 }
 
 // Repo sources switch. Turning it off stops repo JS already running in
-// SpringBoard (RepoTweaks, and QuickLoader when its script came from a
-// source); the installer tabs listen for the notification to hide Sources
+// SpringBoard; the installer tabs listen for the notification to hide Sources
 // and repo packages and to drop queued repo packages.
 static void settings_repo_sources_enabled_changed(BOOL enabled)
 {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     log_user("[SETTINGS] Repo sources %s.\n", enabled ? "enabled" : "disabled");
     if (!enabled) {
-        BOOL stopQuickLoader = quickloader_is_driven_by_repo_tweak();
         settings_mark_tweak_applied(kSettingsRepoTweaksEnabled, NO);
-        if (stopQuickLoader) settings_mark_tweak_applied(kSettingsQuickLoaderEnabled, NO);
         if (g_springboard_rc_ready) {
             dispatch_async(dispatch_get_global_queue(0, 0), ^{
                 @synchronized (settings_rc_lock()) {
                     if (!g_springboard_rc_ready) return;
                     repotweaks_stop_in_session();
-                    if (stopQuickLoader) quickloader_stop_in_session();
                 }
             });
         }
     } else {
-        // Re-enabled: a repo-driven QuickLoader script runs again on next Apply.
+        // Re-enabled: the installed scripts run again on next Apply.
         if ([d boolForKey:kSettingsRepoTweaksEnabled]) settings_mark_tweak_needs_apply(kSettingsRepoTweaksEnabled);
-        if ([d boolForKey:kSettingsQuickLoaderEnabled] && quickloader_is_driven_by_repo_tweak())
-            settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:RepoSourcesEnabledDidChangeNotification object:nil];
@@ -10519,8 +10548,7 @@ static void settings_schedule_live_apply_for_key(NSString *key)
     }
     if (settings_key_is_quickloader(key)) {
         BOOL repoTweaksKey = [key isEqualToString:kSettingsRepoTweaksEnabled];
-        BOOL blockedByRepoSources = !repotweaks_sources_enabled() &&
-                                    (repoTweaksKey || quickloader_is_driven_by_repo_tweak());
+        BOOL blockedByRepoSources = repoTweaksKey && !repotweaks_sources_enabled();
         if (blockedByRepoSources) return;
         if ([d boolForKey:key] && g_springboard_rc_ready) {
             dispatch_async(dispatch_get_global_queue(0, 0), ^{
@@ -10829,6 +10857,7 @@ void settings_register_defaults(void)
     }
     settings_purge_legacy_access_auth();
     repotweaks_seed_default_repos();
+    repotweaks_adopt_quickloader_tweak();
     if (!cyanide_experimental_tweaks_available()) {
         BOOL changed = NO;
         NSArray<NSString *> *privateKeys = @[
@@ -11038,12 +11067,9 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runStageStrip = settings_stagestrip_install_allowed() && settings_enabled_tweak_should_run(d, kSettingsStageStripEnabled, springBoardPendingOnly);
             BOOL runFastLockXLite = settings_fastlockx_lite_install_allowed() && settings_enabled_tweak_should_run(d, kSettingsFastLockXLiteEnabled, springBoardPendingOnly);
             BOOL runGravityLite = settings_enabled_tweak_should_run(d, kSettingsGravityLiteEnabled, springBoardPendingOnly);
-            // Repo sources switched off: skip repo tweaks, and QuickLoader too
-            // while its script is one installed from a source.
-            BOOL repoSourcesOn = repotweaks_sources_enabled();
-            BOOL runQuickLoader = settings_enabled_tweak_should_run(d, kSettingsQuickLoaderEnabled, springBoardPendingOnly) &&
-                                  (repoSourcesOn || !quickloader_is_driven_by_repo_tweak());
-            BOOL runRepoTweaks = repoSourcesOn && settings_enabled_tweak_should_run(d, kSettingsRepoTweaksEnabled, springBoardPendingOnly);
+            BOOL runQuickLoader = settings_enabled_tweak_should_run(d, kSettingsQuickLoaderEnabled, springBoardPendingOnly);
+            // Repo sources switched off: skip repo tweaks.
+            BOOL runRepoTweaks = repotweaks_sources_enabled() && settings_enabled_tweak_should_run(d, kSettingsRepoTweaksEnabled, springBoardPendingOnly);
             BOOL stagePausesThemerLive = settings_themer_dynamic_updates_blocked_by_stage(d);
             if (stagePausesThemerLive) {
                 settings_note_themer_stage_conflict(YES);
@@ -16247,14 +16273,12 @@ BOOL settings_root_remove_xattr(NSString *path, const char *name, NSString **err
         filename = self.qlScriptName ?: [ud stringForKey:@"QuickLoaderSourceScriptName"];
         enabled = [ud boolForKey:kSettingsQuickLoaderEnabled];
     }
-    BOOL hasRepoTweak = !self.qlStandalone && [ud stringForKey:@"QuickLoaderSourceRepoURL"].length > 0;
     BOOL applied = enabled && settings_tweak_is_applied(kSettingsQuickLoaderEnabled);
 
     if (filename) {
-        NSString *source = hasRepoTweak ? @"From source repo" : @"Local file";
         [rows addObject:@{ @"kind": @"ql-loaded",
                            @"title": filename,
-                           @"subtitle": source,
+                           @"subtitle": @"Local file",
                            @"jinsb": @(jinsb_is_script(self.qlRawScript)),
                            @"enabled": @(enabled) }];
     } else {
@@ -20384,9 +20408,6 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
             [d setObject:self.qlScriptName forKey:@"QuickLoaderSourceScriptName"];
             [d setObject:self.qlRawScript forKey:@"QuickLoaderSourceRawJS"];
             [d setObject:self.qlValues forKey:@"QuickLoaderSourceValues"];
-            quickloader_forget_previous_repo_owner(nil, nil);   // a local script takes the slot
-            [d removeObjectForKey:@"QuickLoaderSourceRepoURL"];
-            [d removeObjectForKey:@"QuickLoaderSourceTweakID"];
             // Not just because the last script was on: activating a jinsb one asks first.
             if (jinsb_is_script(content)) [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
             [d synchronize];
@@ -23761,9 +23782,6 @@ void cyanide_present_contact(UIViewController *host)
             [d removeObjectForKey:@"QuickLoaderSourceScriptName"];
             [d removeObjectForKey:@"QuickLoaderSourceRawJS"];
             [d removeObjectForKey:@"QuickLoaderSourceValues"];
-            quickloader_forget_previous_repo_owner(nil, nil);
-            [d removeObjectForKey:@"QuickLoaderSourceRepoURL"];
-            [d removeObjectForKey:@"QuickLoaderSourceTweakID"];
             [d removeObjectForKey:@"QuickLoaderSavedJS"];
             [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
             [d synchronize];

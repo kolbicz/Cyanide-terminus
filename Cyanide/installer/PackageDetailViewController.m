@@ -106,7 +106,7 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
     if (self.package.version.length > 0 &&
         repotweaks_compare_versions(self.package.version, installed) == NSOrderedDescending) return YES;
     // Same version number, different code: still an update the user decides on.
-    return quickloader_repo_tweak_has_changed_script(self.package.repoURL, self.package.repoTweakID);
+    return repotweaks_tweak_has_changed_script(self.package.repoURL, self.package.repoTweakID);
 }
 
 - (void)reloadRepoOptions
@@ -732,9 +732,8 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
             if (self.package.repoNativeEnabledKey.length > 0) {
                 [self.package syncRepoTweakOptionsToNativeSettings];
                 settings_mark_tweak_needs_apply(self.package.repoNativeEnabledKey);
-            } else if (quickloader_is_repo_tweak_installed(self.package.repoURL, self.package.repoTweakID)) {
-                quickloader_refresh_active_repo_tweak();
-                settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
+            } else {
+                settings_mark_tweak_needs_apply(kSettingsRepoTweaksEnabled);
             }
             [[NSNotificationCenter defaultCenter] postNotificationName:PackageQueueDidChangeNotification
                                                                 object:nil];
@@ -905,8 +904,8 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
         return CyanideLocalized(@"Settings can be changed before or after activation.");
     }
     if ([self sectionAtIndex:section] == PackageDetailSectionRepoOptions) {
-        return CyanideLocalized(self.package.repoTweakUsesQuickLoader
-            ? @"Saved here before install; QuickLoader applies these values when the queued package runs."
+        return CyanideLocalized(self.package.repoTweakIsScript
+            ? @"Saved here before install; the tweak gets these values when it runs."
             : @"Saved here before install; Cyanide applies these values through the native package backend.");
     }
     return nil;

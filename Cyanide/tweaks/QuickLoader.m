@@ -83,211 +83,8 @@ static NSString *quickloader_js_number_literal(NSString *value) {
     return [NSString stringWithFormat:@"%.12g", number];
 }
 
-static NSString * const kQuickLoaderSourceRepoURLKey = @"QuickLoaderSourceRepoURL";
-static NSString * const kQuickLoaderSourceTweakIDKey = @"QuickLoaderSourceTweakID";
-
 static bool quickloader_stop_timers(void);
-
-static NSString *quickloader_compiled_script_for_raw_script(NSString *rawScript,
-                                                            NSMutableDictionary *values) {
-    if (![rawScript isKindOfClass:NSString.class] || rawScript.length == 0) return nil;
-    if (![values isKindOfClass:NSMutableDictionary.class]) values = [NSMutableDictionary dictionary];
-
-    NSMutableString *finalScript = [NSMutableString stringWithString:@"//Variables injected by Cyanide\n"];
-    NSArray *lines = [rawScript componentsSeparatedByString:@"\n"];
-    for (NSString *line in lines) {
-        if (![line containsString:@"@param:"]) continue;
-        NSArray *parts = [line componentsSeparatedByString:@"|"];
-        if (parts.count < 4) continue;
-
-        NSArray *typeParts = [parts[0] componentsSeparatedByString:@"@param:"];
-        if (typeParts.count < 2) continue;
-        NSString *type = [quickloader_string_or_empty(typeParts[1]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        NSString *varName = [quickloader_string_or_empty(parts[1]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        NSString *defValue = [quickloader_string_or_empty(parts[3]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        if (!quickloader_valid_identifier(varName)) continue;
-
-        // A cleared text/color value is the user's choice: only a missing
-        // (or non-string) value takes the default there.
-        NSString *currentValue = quickloader_string_or_empty(values[varName]);
-        BOOL emptyIsValue = [values[varName] isKindOfClass:NSString.class] &&
-            ([type isEqualToString:@"text"] || [type isEqualToString:@"color"]);
-        if (currentValue.length == 0 && !emptyIsValue) {
-            currentValue = defValue;
-            values[varName] = defValue ?: @"";
-        }
-
-        if ([type isEqualToString:@"switch"]) {
-            [finalScript appendFormat:@"var %@ = %@;\n", varName, [currentValue boolValue] ? @"true" : @"false"];
-        } else if ([type isEqualToString:@"text"] || [type isEqualToString:@"color"]) {
-            [finalScript appendFormat:@"var %@ = %@;\n", varName, quickloader_js_string_literal(currentValue)];
-        } else if ([type isEqualToString:@"slider"] || [type isEqualToString:@"number"]) {
-            [finalScript appendFormat:@"var %@ = %@;\n", varName, quickloader_js_number_literal(currentValue)];
-        }
-    }
-
-    // A jinsb script gets its settings from jinsb_apply_in_session.
-    if (jinsb_is_script(rawScript)) return rawScript;
-    [finalScript appendString:@"// --------------------------------------\n\n"];
-    [finalScript appendString:rawScript];
-    return finalScript;
-}
-
-// QuickLoader runs one script. When that slot goes to another repo tweak, to a
-// local .js, or is cleared, the repo tweak that had it is not installed any
-// more -- but its "installed version" key stayed, so Sources kept showing an
-// update badge and an Update button for a tweak that was not installed (and
-// tapping it replaced the current one). Pass the new owner, or nil for none.
-void quickloader_forget_previous_repo_owner(NSString *newRepoURL, NSString *newTweakID) {
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *oldRepo = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceRepoURLKey]);
-    NSString *oldID = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceTweakIDKey]);
-    if (oldRepo.length == 0 || oldID.length == 0) return;
-    if ([oldRepo isEqualToString:newRepoURL ?: @""] && [oldID isEqualToString:newTweakID ?: @""]) return;
-    [d removeObjectForKey:repotweaks_installed_version_key(oldRepo, oldID)];
-}
-
-static bool quickloader_save_repo_tweak_internal(NSString *repoURL,
-                                                 NSString *tweakID,
-                                                 NSString *displayName,
-                                                 NSString *rawScript,
-                                                 NSDictionary *values,
-                                                 BOOL logQueued) {
-    NSString *safeRepo = quickloader_string_or_empty(repoURL);
-    NSString *safeID = quickloader_string_or_empty(tweakID);
-    NSString *safeName = quickloader_string_or_empty(displayName);
-    if (safeRepo.length == 0 || safeID.length == 0 || rawScript.length == 0) return false;
-
-    NSMutableDictionary *mutableValues = quickloader_string_values_dictionary(values);
-    NSString *compiled = quickloader_compiled_script_for_raw_script(rawScript, mutableValues);
-    if (compiled.length == 0) return false;
-
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    quickloader_forget_previous_repo_owner(safeRepo, safeID);
-    [d setObject:safeName.length ? safeName : safeID forKey:@"QuickLoaderSourceScriptName"];
-    [d setObject:rawScript forKey:@"QuickLoaderSourceRawJS"];
-    [d setObject:mutableValues forKey:@"QuickLoaderSourceValues"];
-    [d setObject:safeRepo forKey:kQuickLoaderSourceRepoURLKey];
-    [d setObject:safeID forKey:kQuickLoaderSourceTweakIDKey];
-    [d setObject:compiled forKey:@"QuickLoaderSavedJS"];
-    [d setObject:mutableValues forKey:repotweaks_values_defaults_key(safeRepo, safeID)];
-    [d synchronize];
-    if (logQueued) {
-        log_user("[QuickLoader] Queued repo package: %s\n", (safeName.length ? safeName : safeID).UTF8String);
-    }
-    return true;
-}
-
-bool quickloader_save_repo_tweak(NSString *repoURL,
-                                 NSString *tweakID,
-                                 NSString *displayName,
-                                 NSString *rawScript,
-                                 NSDictionary *values) {
-    return quickloader_save_repo_tweak_internal(repoURL,
-                                                tweakID,
-                                                displayName,
-                                                rawScript,
-                                                values,
-                                                YES);
-}
-
-bool quickloader_is_repo_tweak_installed(NSString *repoURL, NSString *tweakID) {
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *safeRepo = quickloader_string_or_empty(repoURL);
-    NSString *safeID = quickloader_string_or_empty(tweakID);
-    if (safeRepo.length == 0 || safeID.length == 0) return false;
-    return [[d stringForKey:kQuickLoaderSourceRepoURLKey] isEqualToString:safeRepo] &&
-           [[d stringForKey:kQuickLoaderSourceTweakIDKey] isEqualToString:safeID] &&
-           [[d stringForKey:@"QuickLoaderSavedJS"] length] > 0;
-}
-
-void quickloader_clear_repo_tweak_if_matches(NSString *repoURL, NSString *tweakID) {
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *safeRepo = quickloader_string_or_empty(repoURL);
-    NSString *safeID = quickloader_string_or_empty(tweakID);
-    if (safeRepo.length == 0 || safeID.length == 0) return;
-    BOOL activeMatch = quickloader_is_repo_tweak_installed(safeRepo, safeID);
-    if (activeMatch) {
-        // Stop before removing the ownership keys. Otherwise a running timer
-        // can keep executing an orphaned script after the source disappears.
-        // A jinsb script in SpringBoard is stopped by the next Apply
-        // (settings_tweak_runs_though_off): there is no session to use here.
-        quickloader_stop_timers();
-        [d setBool:NO forKey:kSettingsQuickLoaderEnabled];
-        settings_mark_tweak_needs_apply(kSettingsQuickLoaderEnabled);
-    }
-    if (activeMatch) {
-        [d removeObjectForKey:@"QuickLoaderSourceScriptName"];
-        [d removeObjectForKey:@"QuickLoaderSourceRawJS"];
-        [d removeObjectForKey:@"QuickLoaderSourceValues"];
-        [d removeObjectForKey:kQuickLoaderSourceRepoURLKey];
-        [d removeObjectForKey:kQuickLoaderSourceTweakIDKey];
-        [d removeObjectForKey:@"QuickLoaderSavedJS"];
-    }
-    // PackageQueue uses this URL-scoped key to decide whether a repo package is
-    // installed. Source deletion must clear it even when QuickLoader was not the
-    // currently selected package.
-    [d removeObjectForKey:repotweaks_installed_version_key(safeRepo, safeID)];
-    [d synchronize];
-}
-
-bool quickloader_is_driven_by_repo_tweak(void) {
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *repoURL = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceRepoURLKey]);
-    return repoURL.length > 0;
-}
-
-bool quickloader_refresh_active_repo_tweak(void) {
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *repoURL = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceRepoURLKey]);
-    NSString *tweakID = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceTweakIDKey]);
-    if (repoURL.length == 0 || tweakID.length == 0) return false;
-
-    // Run the copy the user installed or last updated (Package's install path
-    // stores it through quickloader_save_repo_tweak), not the source cache. The
-    // cache is rewritten by every source refresh -- at launch and every three
-    // hours -- so reading it here made a changed script run on the next Apply
-    // with no badge and no tap, although repo updates are meant to be
-    // user-driven (see PackageShouldAutoQueueForApply). A newer cached script
-    // now only shows as an update (quickloader_repo_tweak_has_changed_script).
-    NSString *rawScript = [d stringForKey:@"QuickLoaderSourceRawJS"];
-    if (rawScript.length == 0) {
-        // State from before the installed copy was kept: fall back to the
-        // cache once; the save below then records it as the installed copy.
-        rawScript = [d stringForKey:repotweaks_script_defaults_key(repoURL, tweakID)];
-        if (rawScript.length == 0) {
-            log_user("[QuickLoader] Selected repo package script is missing; refresh its source first.\n");
-            return false;
-        }
-        if (!repotweaks_cached_script_is_current(repoURL, tweakID)) {
-            log_user("[QuickLoader] Selected repo package script is out of date (its download failed); "
-                     "refresh its source first.\n");
-            return false;
-        }
-    }
-
-    NSDictionary *values = [d dictionaryForKey:repotweaks_values_defaults_key(repoURL, tweakID)] ?: @{};
-    NSString *displayName = [d stringForKey:@"QuickLoaderSourceScriptName"];
-    return quickloader_save_repo_tweak_internal(repoURL,
-                                                tweakID,
-                                                displayName.length ? displayName : tweakID,
-                                                rawScript,
-                                                values,
-                                                NO);
-}
-
-
-bool quickloader_repo_tweak_has_changed_script(NSString *repoURL, NSString *tweakID) {
-    // Only the installed tweak has a pinned copy to compare against.
-    if (!quickloader_is_repo_tweak_installed(repoURL, tweakID)) return false;
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *installed = [d stringForKey:@"QuickLoaderSourceRawJS"];
-    NSString *cached = [d stringForKey:repotweaks_script_defaults_key(repoURL, tweakID)];
-    if (installed.length == 0 || cached.length == 0) return false;
-    // A cache whose download failed is not an update to offer.
-    if (!repotweaks_cached_script_is_current(repoURL, tweakID)) return false;
-    return ![installed isEqualToString:cached];
-}
+static NSString * const kQuickLoaderJinsbID = @"local";
 
 // ==========================================
 // Global variables for js daemon and kill switch
@@ -467,21 +264,7 @@ bool quickloader_apply_in_session() {
     quickloader_set_shutting_down(NO);
 
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    NSString *activeRepoURL = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceRepoURLKey]);
-    NSString *activeTweakID = quickloader_string_or_empty([d stringForKey:kQuickLoaderSourceTweakIDKey]);
-    NSString *activeName = quickloader_string_or_empty([d stringForKey:@"QuickLoaderSourceScriptName"]);
-    BOOL hasRepoPackage = activeRepoURL.length > 0 && activeTweakID.length > 0;
-
-    if (hasRepoPackage) {
-        log_user("[QuickLoader] Active session detected. Checking selected repo package: %s...\n",
-                 (activeName.length ? activeName : activeTweakID).UTF8String);
-        if (!quickloader_refresh_active_repo_tweak()) {
-            return false;
-        }
-    } else {
-        log_user("[QuickLoader] Active session detected. Checking manually selected JS tweak...\n");
-    }
-
+    log_user("[QuickLoader] Active session detected. Checking manually selected JS tweak...\n");
     NSString *savedJS = [d stringForKey:@"QuickLoaderSavedJS"];
 
     if (savedJS && savedJS.length > 0) {
@@ -521,17 +304,14 @@ bool quickloader_apply_in_session() {
         }
         // ===============================================================
 
-        if (hasRepoPackage) {
-            log_user("[QuickLoader] Executing repo package: %s\n",
-                     (activeName.length ? activeName : activeTweakID).UTF8String);
-        } else {
-            log_user("[QuickLoader] Executing user-provided JS file...\n");
-        }
+        log_user("[QuickLoader] Executing user-provided JS file...\n");
         if (jinsb_is_script(savedJS)) {
             if (quickloader_has_active_timers()) quickloader_stop_timers();
-            return jinsb_apply_in_session(savedJS, savedValues);
+            bool ok = jinsb_apply_in_session(kQuickLoaderJinsbID, [d stringForKey:@"QuickLoaderSourceScriptName"], savedJS, savedValues);
+            jinsb_log_in_session();
+            return ok;
         }
-        if (jinsb_is_running()) jinsb_stop_in_session();
+        if ([jinsb_running() containsObject:kQuickLoaderJinsbID]) jinsb_stop_in_session(kQuickLoaderJinsbID);
         return quickloader_run_js_string(savedJS);
     } else {
         log_user("[QuickLoader] No JS file loaded.\n");
@@ -770,7 +550,7 @@ void quickloader_request_stop(void) {
 
 bool quickloader_stop_in_session(void) {
     bool stopped = quickloader_stop_timers();
-    return (!jinsb_is_running() || jinsb_stop_in_session()) && stopped;
+    return (![jinsb_running() containsObject:kQuickLoaderJinsbID] || jinsb_stop_in_session(kQuickLoaderJinsbID)) && stopped;
 }
 
 static bool quickloader_stop_timers(void) {

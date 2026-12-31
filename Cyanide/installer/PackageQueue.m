@@ -59,10 +59,6 @@ static BOOL PackageCanQueueInstall(Package *package)
 static BOOL PackageEnabledKeyIsRepoDriven(NSString *enabledKey)
 {
     if (enabledKey.length == 0) return NO;
-    if ([enabledKey isEqualToString:kSettingsQuickLoaderEnabled]) {
-        return quickloader_is_driven_by_repo_tweak();
-    }
-
     NSString *repoTweakID = nil;
     if ([enabledKey isEqualToString:kSettingsSBCEnabled]) {
         repoTweakID = @"lightsaber.sbcustomizer";
@@ -90,10 +86,8 @@ static BOOL PackageEnabledKeyIsRepoDriven(NSString *enabledKey)
 
 static BOOL PackageShouldAutoQueueForApply(Package *package)
 {
-    // Repo tweak updates are intentionally user-driven: refresh should only
-    // show update badges. The user must tap Update/Install before anything
-    // enters the pending queue.
-    if (package.kind == PackageInstallKindRepoTweak) return NO;
+    // For a repo tweak this is the installed copy, as after a respring. Its
+    // updates stay user-driven: a refresh only shows update badges.
     if (package.kind == PackageInstallKindToggle &&
         PackageEnabledKeyIsRepoDriven(package.enabledKey)) {
         return NO;
@@ -161,21 +155,6 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
         [out addObject:p];
     }
 
-    BOOL hasRepoTweakUsingQL = NO;
-    for (Package *p in out) {
-        if (p.kind == PackageInstallKindRepoTweak && p.repoTweakUsesQuickLoader) {
-            hasRepoTweakUsingQL = YES;
-            break;
-        }
-    }
-    if (hasRepoTweakUsingQL) {
-        NSMutableArray<Package *> *filtered = [NSMutableArray arrayWithCapacity:out.count];
-        for (Package *p in out) {
-            if ([p.enabledKey isEqualToString:kSettingsQuickLoaderEnabled]) continue;
-            [filtered addObject:p];
-        }
-        return filtered;
-    }
     return out;
 }
 
@@ -204,15 +183,6 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
     return nil;
 }
 
-- (BOOL)hasQueuedRepoTweakInstallExcludingPackage:(Package *)package
-{
-    for (Package *p in self.queuedInstalls) {
-        if (package && [p.identifier isEqualToString:package.identifier]) continue;
-        if (p.kind == PackageInstallKindRepoTweak && p.repoTweakUsesQuickLoader) return YES;
-    }
-    return NO;
-}
-
 - (BOOL)canQueueIntent:(PackageQueueIntent)intent
             forPackage:(Package *)package
                 reason:(NSString * _Nullable * _Nullable)reason
@@ -238,16 +208,6 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
             if (reason) *reason = themeReason;
             return NO;
         }
-    }
-
-    if (intent == PackageQueueIntentInstall &&
-        package.kind == PackageInstallKindRepoTweak &&
-        package.repoTweakUsesQuickLoader &&
-        [self hasQueuedRepoTweakInstallExcludingPackage:package]) {
-        if (reason) {
-            *reason = @"QuickLoader installs one repo tweak at a time. Apply or remove the currently queued repo tweak first.";
-        }
-        return NO;
     }
 
     return YES;
@@ -412,7 +372,8 @@ static BOOL PackageShouldAutoQueueForApply(Package *package)
             allApplied = [pkg applyCommittedState:YES] && allApplied;
         } else if (pkg.kind == PackageInstallKindRepoTweak) {
             needsRunActions = YES;
-            [heavyInstalls addObject:pkg];
+            // Only waiting to run again: installing it would take an update.
+            if ([self packageInArray:self.installs matching:pkg]) [heavyInstalls addObject:pkg];
         } else {
             [heavyInstalls addObject:pkg];
         }

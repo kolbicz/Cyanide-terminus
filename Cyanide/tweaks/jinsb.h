@@ -24,12 +24,17 @@ NSString *jinsb_script_from_package(NSData *package, NSDictionary *tweak, NSStri
 // Why a package made for one kind of device doesn't fit this one, or nil.
 NSString *jinsb_wrong_device_reason(NSString *only);
 
-// The script runs inside SpringBoard, on its main thread, until it is stopped
-// or SpringBoard restarts: Cyanide need not stay open. With the same script
-// already running, only its settings change.
-bool jinsb_apply_in_session(NSString *script, NSDictionary<NSString *, NSString *> *values);
-bool jinsb_stop_in_session(void);
+// Scripts run inside SpringBoard, on its main thread, until they are stopped or
+// SpringBoard restarts: Cyanide need not stay open. Any number can run, each
+// under an identifier. With the same script already running under it, only its
+// settings change; another one is replaced. `name` is for the log.
+bool jinsb_apply_in_session(NSString *identifier, NSString *name, NSString *script, NSDictionary<NSString *, NSString *> *values);
+// Scripts often begin after a second or two. What they say then gets into the
+// log with this, once after all of them were applied.
+void jinsb_log_in_session(void);
+// nil stops all of them.
+bool jinsb_stop_in_session(NSString *identifier);
 // Started, and not stopped since (SpringBoard may have restarted meanwhile).
-bool jinsb_is_running(void);
+NSArray<NSString *> *jinsb_running(void);
 
 #endif /* jinsb_h */

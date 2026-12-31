@@ -94,13 +94,13 @@ static NSString *catalog_ios27_reason(Package *pkg)
             if (tweakAuthor.length > 0) pkg.author = tweakAuthor;
             NSString *rawScript = [d stringForKey:repotweaks_script_defaults_key(url, tweakID)];
             NSString *unsupportedReason = repotweaks_unsupported_reason(tweak) ?:
-                ios27_unavailable_key(pkg.repoNativeEnabledKey ?: kSettingsQuickLoaderEnabled);
+                ios27_unavailable_key(pkg.repoNativeEnabledKey ?: kSettingsRepoTweaksEnabled);
             if (unsupportedReason.length > 0) {
                 pkg.installDisabledReason = unsupportedReason;
                 pkg.unstableWarning = unsupportedReason;
             } else if (rawScript.length == 0) {
                 pkg.installDisabledReason = @"Refresh this source from the Sources tab before installing.";
-            } else if (pkg.repoTweakUsesQuickLoader && catalog_repo_script_requires_native_bridge(rawScript)) {
+            } else if (pkg.repoTweakIsScript && catalog_repo_script_requires_native_bridge(rawScript)) {
                 pkg.installDisabledReason = @"This repo tweak needs a dedicated Cyanide native backend before it can install.";
             }
             [packages addObject:pkg];

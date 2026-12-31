@@ -79,6 +79,10 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
                                                  name:RepoSourcesEnabledDidChangeNotification
                                                object:nil];
 
+    for (NSString *name in @[ UIApplicationDidBecomeActiveNotification, kSettingsSpringBoardRestartedNotification ]) {
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(showQueueIfTweaksWereLost) name:name object:nil];
+    }
+
     [self updateSourcesBadge];
     [self refreshSourcesIfNeeded];
     self.sourcesRefreshTimer = [NSTimer scheduledTimerWithTimeInterval:kSourcesRefreshInterval
@@ -381,6 +385,7 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
         self.queueSheet = nil;
     }
     [self refreshChildInsetsAnimated:YES];
+    [self showQueueIfTweaksWereLost];
     if ([note.name isEqualToString:kSettingsActionsDidCompleteNotification]) {
         [self updateSourcesBadge];
         // The bar looks at the queue once more then, too.
@@ -530,6 +535,17 @@ static NSString * const kSourcesLastRefreshKey = @"RepoTweaksLastRefreshTimestam
         self.queueSheet = sheet;
     }
     [self presentViewController:self.queueSheet animated:YES completion:nil];
+}
+
+// After a crash or a respring the tweaks that were on wait in the queue: open
+// it, once. With something else in front it opens at the next chance.
+- (void)showQueueIfTweaksWereLost
+{
+    if (!settings_springboard_lost_tweaks()) return;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive || !self.viewIfLoaded.window ||
+        self.presentedViewController || settings_run_in_flight() || [PackageQueue sharedQueue].isCommitting) return;
+    if ([PackageQueue sharedQueue].pendingCount > 0) [self showQueueReview];
+    settings_forget_lost_tweaks();
 }
 
 - (BOOL)queueSheetIsRunning

@@ -20,7 +20,7 @@ clear = between("static BOOL settings_clear_all_applied_locked(void)\n{",
 # A full run with Home Screen tweaks must not warn about an active Powercuff.
 assert re.search(r"needsSpringBoard && runPowercuff && !settings_tweak_needs_apply\(kSettingsPowercuffEnabled\)", SRC)
 
-keys = sorted(set(re.findall(r"\bk(?:Settings|SBMat)\w+", markers + status + clear)))
+keys = sorted(set(re.findall(r"\bk(?:Settings|SBMat)\w+", markers + status + clear)) - {"kSettingsTweakedSpringBoard"})      # has its own value there
 consts = "\n".join(f'static NSString *const {k} = @"{k}";' for k in keys)
 HARNESS = r'''
 #import <Foundation/Foundation.h>
@@ -63,6 +63,10 @@ int main(void) { @autoreleasepool {
     k = kSettingsDSDoubleTapToLock; gRC = gAlive = 50; settings_mark_tweak_applied(k, YES);
     settings_clear_all_applied_locked(); assert(!settings_tweak_needs_apply(k));
     gRC = 51; assert(settings_tweak_needs_apply(k));
+    // So do scripts from sources, also without a session to ask.
+    g_springboard_rc_ready = YES; k = kSettingsRepoTweaksEnabled; gRC = gAlive = 60; settings_mark_tweak_applied(k, YES);
+    settings_clear_all_applied_locked(); g_springboard_rc_ready = NO; assert(!settings_tweak_needs_apply(k) && !settings_springboard_lost_tweaks());
+    gAlive = 61; assert(settings_tweak_needs_apply(k) && settings_springboard_lost_tweaks());
     [d removePersistentDomainForName:NSProcessInfo.processInfo.processName];
 } return 0; }
 '''

@@ -308,15 +308,20 @@
 - (void)didTapDone
 {
     UINavigationController *nav = self.navigationController;
+    // SpringBoard went down in this run: back to the queue, to apply them again.
+    if (settings_springboard_lost_tweaks()) self.keepsQueueOpen = YES;
     if (self.completed && nav.viewControllers.firstObject != self &&
         self.keepsQueueOpen && [PackageQueue sharedQueue].pendingCount > 0) {
         CYFadeToChanges(nav.view, ^{
             log_restore_sheet(self);
             [nav popViewControllerAnimated:NO];
         }, nil);
+        settings_forget_lost_tweaks();
         return;
     }
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self dismissViewControllerAnimated:YES completion:^{
+        [NSNotificationCenter.defaultCenter postNotificationName:PackageQueueDidChangeNotification object:nil];
+    }];
 }
 
 @end

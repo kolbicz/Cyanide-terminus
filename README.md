@@ -568,16 +568,19 @@ Cyanide includes two JavaScript tweak runners contributed by Iggy05:
 Both also take tweaks made for [jinsb](https://github.com/34306/jinsb):
 
 - Add a jinsb source like any other, for example
-  `https://raw.githubusercontent.com/Mr-P0tat00/jinsb-duobar/main/repo.json`
-  (DuoBar and TimeMover). A package is only used if its checksum matches.
+  `https://raw.githubusercontent.com/Mr-P0tat00/jinsb-duobar/main` (DuoBar and
+  TimeMover). An address that doesn't end in a `.json` file gets `/repo.json`.
+  A package is only used if its checksum matches.
 - QuickLoader opens a package's `.json` file, or a `.js` file whose first line
   is `// @jinsb`.
 - These scripts run inside SpringBoard, so they go on after Cyanide is closed.
-  After a respring, apply again.
-- Cyanide can't replace SpringBoard's methods. `hook()` works for a view's
-  methods without arguments, such as `layoutSubviews`: the script's function
-  then runs twice a second. Other hooks are skipped, and the log says so.
-- One script runs at a time, whichever kind it is.
+  After a respring Cyanide opens the queue, to apply them again.
+- `hook()`, `always()` and `filter()` work on nearly every method. They use
+  Objective-C's own message forwarding, so nothing is injected and Cyanide need
+  not stay open. A script's function only runs for calls on the main thread;
+  other threads get the original.
+- Any number of tweaks from sources can run at the same time, also when they
+  hook the same method, and QuickLoader's file next to them.
 
 Only run scripts and repositories you trust; JavaScript tweaks can call Cyanide
 RemoteCall helpers and may destabilize SpringBoard if the script is buggy.

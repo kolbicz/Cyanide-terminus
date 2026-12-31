@@ -78,7 +78,7 @@ static NSArray<NSDictionary *> *sources_tweaks_for_url(NSString *url)
 static NSString *sources_unsupported_reason(NSString *url, NSDictionary *tweak)
 {
     NSString *nativeKey = repotweaks_native_enabled_key(url, sources_string_or_empty(tweak[@"id"]));
-    return repotweaks_unsupported_reason(tweak) ?: ios27_unavailable_key(nativeKey ?: kSettingsQuickLoaderEnabled);
+    return repotweaks_unsupported_reason(tweak) ?: ios27_unavailable_key(nativeKey ?: kSettingsRepoTweaksEnabled);
 }
 
 static Package *sources_package_for_tweak(NSString *url, NSDictionary *tweak)
@@ -119,7 +119,7 @@ static BOOL sources_tweak_has_update(NSString *url, NSDictionary *tweak)
     NSString *repoVersion = sources_string_or_empty(tweak[@"version"]);
     if (repoVersion.length && repotweaks_compare_versions(repoVersion, installed) == NSOrderedDescending) return YES;
     // Same version number, different code: still an update the user decides on.
-    return quickloader_repo_tweak_has_changed_script(url, tweakID);
+    return repotweaks_tweak_has_changed_script(url, tweakID);
 }
 
 static NSUInteger sources_update_count_for_url(NSString *url)
