@@ -14,8 +14,8 @@
 //  Time is measured in points of scrolling. A page whose left edge is at P has
 //  animations that begin at P - W and last 2W "seconds". iPhone Duo's inner
 //  screen shows two pages and turns one at a time: there W is the distance
-//  between pages, and a page rests in each half, so its animation waits in the
-//  middle for one more W (cyl_hold). While the user swipes,
+//  between pages, and a page rests in each half, so its animation has one more W
+//  in the middle, for the turn that takes it across (cyl_cross). While the user swipes,
 //  the page layers are stopped (speed 0) and their timeOffset is the scroll
 //  view's bounds.origin.x, as is. So a frame costs one key path read and one
 //  setValue:forKey: on the page layers, with nothing to calculate:
@@ -142,6 +142,7 @@ typedef struct {
     double screenWidth;    // of the scroll view
     double step;           // how far one page turn scrolls
     int visible;           // pages next to each other on the screen
+    double inset;          // from where a page's step begins to its own left edge
 } CylLayout;
 
 // How far apart pages are, from where their middles are, and how many fit on
@@ -167,32 +168,111 @@ static bool cyl_read_steps(CylLayout *layout, NSArray<NSNumber *> *middles, doub
     return fabs(width - layout->visible * step) < 0.15 * step && fabs(off) < 0.001;
 }
 
-// Lets an animation wait in the middle, with the layer as it is, while its page
-// crosses the screen from the last place to the first.
-static void cyl_hold(CAKeyframeAnimation *part, int visible)
+// What a page does while it crosses the screen from one place to the next. It has to
+// begin and end in place, and should look like what the page that leaves and the one
+// that comes in do meanwhile.
+typedef enum {
+    CylCrossBack,     // the first half of leaving, and back
+    CylCrossLeave,    // all of leaving, if that ends in place: a full turn does
+    CylCrossBoth,     // leaving, then coming in, if one ends as the other begins
+} CylCrossing;
+
+static id cyl_in_place(CAKeyframeAnimation *part)
 {
-    if (!part || visible < 2) return;
-    const double all = visible + 1;
-    id rest = part.additive ? [NSValue valueWithCATransform3D:CATransform3DIdentity] : @1;
-    NSMutableArray *values = [NSMutableArray array], *times = [NSMutableArray array];
-    bool held = false;
-    for (NSUInteger i = 0; i < part.values.count; i++) {
-        const double time = 2 * part.keyTimes[i].doubleValue;
-        const bool before = !held && time <= 1;
-        if (!before && !held) {
-            [values addObjectsFromArray:@[rest, rest]];
-            [times addObjectsFromArray:@[@(1 / all), @(visible / all)]];
-            held = true;
+    return part.additive ? [NSValue valueWithCATransform3D:CATransform3DIdentity] : @1;
+}
+
+// Between two values of an animation.
+static id cyl_blend(id a, id b, double part)
+{
+    if ([a isKindOfClass:NSNumber.class]) return @([a doubleValue] + part * ([b doubleValue] - [a doubleValue]));
+    const CATransform3D from = [a CATransform3DValue], to = [b CATransform3DValue];
+    CATransform3D t = from;
+    for (int i = 0; i < 16; i++)
+        ((CGFloat *)&t)[i] = ((const CGFloat *)&from)[i] + part * (((const CGFloat *)&to)[i] - ((const CGFloat *)&from)[i]);
+    return [NSValue valueWithCATransform3D:t];
+}
+
+static id cyl_value_at(CAKeyframeAnimation *part, double time)
+{
+    for (NSUInteger i = 1; i < part.keyTimes.count; i++) {
+        const double from = part.keyTimes[i - 1].doubleValue, to = part.keyTimes[i].doubleValue;
+        if (time <= to && to > from) return cyl_blend(part.values[i - 1], part.values[i], (time - from) / (to - from));
+    }
+    return part.values.lastObject;
+}
+
+// Whether two values look the same: within 3 points for a layer 200 wide.
+static bool cyl_same(id a, id b)
+{
+    if ([a isKindOfClass:NSNumber.class]) return fabs([a doubleValue] - [b doubleValue]) < 0.03;
+    const CATransform3D t[2] = { [a CATransform3DValue], [b CATransform3DValue] };
+    for (int c = 0; c < 4; c++) {
+        const double x = c & 1 ? 100 : -100, y = c & 2 ? 100 : -100;
+        CGPoint at[2];
+        for (int i = 0; i < 2; i++) {
+            const double w = fmax(0.05, x * t[i].m14 + y * t[i].m24 + t[i].m44);
+            at[i] = CGPointMake((x * t[i].m11 + y * t[i].m21 + t[i].m41) / w, (x * t[i].m12 + y * t[i].m22 + t[i].m42) / w);
         }
-        [values addObject:part.values[i]];
-        [times addObject:@(before ? time / all : (time + visible - 1) / all)];
-        // A cut in the middle: its second half belongs after the wait.
-        if (before && time == 1) {
-            [values addObjectsFromArray:@[rest, rest]];
-            [times addObjectsFromArray:@[@(1 / all), @(visible / all)]];
-            held = true;
+        if (hypot(at[0].x - at[1].x, at[0].y - at[1].y) > 3) return false;
+    }
+    return true;
+}
+
+static CylCrossing cyl_crossing(NSArray<CylTrack *> *tracks)
+{
+    bool leavesInPlace = true, goesRound = true, mirrored = true;
+    for (CylTrack *track in tracks) {
+        for (int i = 0; i < 2; i++) {
+            CAKeyframeAnimation *part = i ? track.fade : track.move;
+            if (!part) continue;
+            id last = part.values.lastObject;
+            leavesInPlace = leavesInPlace && cyl_same(last, cyl_in_place(part));
+            goesRound = goesRound && cyl_same(last, part.values.firstObject) && (!i || [last doubleValue] > 0.5);
+            mirrored = mirrored && cyl_same(cyl_value_at(part, 0.25), cyl_value_at(part, 0.75));
         }
     }
+    return leavesInPlace ? CylCrossLeave : goesRound && !mirrored ? CylCrossBoth : CylCrossBack;
+}
+
+// Puts the turns that take a page across the screen between coming in and leaving.
+static void cyl_cross(CAKeyframeAnimation *part, int visible, CylCrossing how)
+{
+    if (!part || visible < 2) return;
+    // Coming in and leaving, each from 0 to 1. A cut in the middle belongs to both.
+    NSMutableArray *in = [NSMutableArray array], *inTimes = [NSMutableArray array];
+    NSMutableArray *out = [NSMutableArray array], *outTimes = [NSMutableArray array];
+    for (NSUInteger i = 0; i < part.values.count; i++) {
+        const double time = 2 * part.keyTimes[i].doubleValue;
+        const bool leaves = time > 1 || (time == 1 && [inTimes.lastObject doubleValue] == 1);
+        [leaves ? out : in addObject:part.values[i]];
+        [leaves ? outTimes : inTimes addObject:@(leaves ? time - 1 : time)];
+    }
+    id rest = cyl_in_place(part), half = cyl_value_at(part, 0.75);
+    NSMutableArray *values = [NSMutableArray array], *times = [NSMutableArray array];
+    void (^add)(id, double) = ^(id value, double time) { [values addObject:value]; [times addObject:@(time / (visible + 1))]; };
+    void (^addAll)(NSArray *, NSArray *, double, double) = ^(NSArray *some, NSArray *at, double from, double length) {
+        for (NSUInteger i = 0; i < some.count; i++) add(some[i], from + length * [at[i] doubleValue]);
+    };
+
+    addAll(in, inTimes, 0, 1);
+    add(rest, 1);
+    for (int turn = 1; turn < visible; turn++) {
+        if (how == CylCrossLeave) {
+            addAll(out, outTimes, turn, 1);
+        } else if (how == CylCrossBoth) {
+            addAll(out, outTimes, turn, 0.5);
+            addAll(in, inTimes, turn + 0.5, 0.5);
+        } else {
+            NSUInteger n = 0;
+            while (n < out.count && [outTimes[n] doubleValue] < 0.5) n++;
+            for (NSUInteger i = 0; i < n; i++) add(out[i], turn + [outTimes[i] doubleValue]);
+            add(half, turn + 0.5);
+            for (NSUInteger i = n; i-- > 0;) add(out[i], turn + 1 - [outTimes[i] doubleValue]);
+        }
+        add(rest, turn + 1);
+    }
+    addAll(out, outTimes, visible, 1);
     part.values = values;
     part.keyTimes = times;
 }
@@ -231,6 +311,20 @@ static double cyl_key_of(NSValue *icon, long page)
     return cyl_key(CGRectGetMidX(frame), CGRectGetMidY(frame), page);
 }
 
+// Runs the effects over a page. Icons are in the page's own coordinates; where it
+// is narrower than its step, the scripts see it in the middle of one.
+static CylRecording *cyl_record_page(NSArray<NSString *> *effects, CylLayout layout, NSArray<NSValue *> *icons,
+                                     BOOL onIcons, NSString **problem)
+{
+    if (layout.inset != 0) {
+        NSMutableArray<NSValue *> *moved = [NSMutableArray array];
+        for (NSValue *icon in icons) [moved addObject:[NSValue valueWithCGRect:CGRectOffset(icon.CGRectValue, layout.inset, 0)]];
+        icons = moved;
+        layout.geometry.firstCell.x += layout.inset;
+    }
+    return cyl_record(effects, layout.geometry, icons, onIcons, problem);
+}
+
 // {key: animation} for every page and place, or nil and why. `pages` has the
 // icons' frames for each page number. An effect can depend on all the icons of
 // a page, so each page is recorded with its own; equal pages share one. A place
@@ -255,15 +349,16 @@ static NSDictionary<NSNumber *, CAAnimation *> *cyl_bake(NSArray<NSString *> *ef
     NSArray<NSValue *> *full = cyl_reading_order(places.allValues);
 
     NSArray<NSArray<NSValue *> *> *layouts = [NSSet setWithArray:pages.allValues].allObjects;
-    CylRecording *whole = cyl_record(effects, layout.geometry, full, NO, problem);
+    CylRecording *whole = cyl_record_page(effects, layout, full, NO, problem);
     if (!whole) return nil;
     *perIcon = whole.icons != nil;
     *tilts = whole.tilts;
 
     NSMutableDictionary<NSNumber *, CAAnimation *> *table = [NSMutableDictionary dictionary];
     if (!*perIcon) {
-        cyl_hold(whole.page.move, visible);
-        cyl_hold(whole.page.fade, visible);
+        const CylCrossing how = whole.page ? cyl_crossing(@[whole.page]) : CylCrossBack;
+        cyl_cross(whole.page.move, visible, how);
+        cyl_cross(whole.page.fade, visible, how);
         for (long page = layout.firstPage; page <= layout.lastPage + CYL_SPARE_PAGES; page++)
             table[@((double)page)] = cyl_animation(whole.page, page, w, visible);
         return table;
@@ -272,12 +367,12 @@ static NSDictionary<NSNumber *, CAAnimation *> *cyl_bake(NSArray<NSString *> *ef
     __block NSString *failed = nil;
     NSMutableDictionary<NSArray *, CylRecording *> *recordings = [NSMutableDictionary dictionary];
     for (int attempt = 0; attempt < 2; attempt++) {
-        CylGeometry geometry = layout.geometry;
-        geometry.looseness = attempt ? 4 : 1;
-        if (attempt) whole = cyl_record(effects, geometry, full, YES, &failed) ?: whole;
+        CylLayout loose = layout;
+        loose.geometry.looseness = attempt ? 4 : 1;
+        if (attempt) whole = cyl_record_page(effects, loose, full, YES, &failed) ?: whole;
         dispatch_apply(layouts.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
             NSString *why = nil;
-            CylRecording *recording = cyl_record(effects, geometry, layouts[i], YES, &why);
+            CylRecording *recording = cyl_record_page(effects, loose, layouts[i], YES, &why);
             @synchronized (recordings) {
                 recordings[layouts[i]] = recording;
                 if (!recording) failed = why;
@@ -289,8 +384,10 @@ static NSDictionary<NSNumber *, CAAnimation *> *cyl_bake(NSArray<NSString *> *ef
         if (failed || keyframes <= CYL_MANY_KEYFRAMES) break;
     }
     if (failed) { *problem = failed; return nil; }
+    // All pages do the same.
+    const CylCrossing how = cyl_crossing(whole.icons);
     for (CylRecording *recording in [recordings.allValues arrayByAddingObject:whole])
-        for (CylTrack *track in recording.icons) { cyl_hold(track.move, visible); cyl_hold(track.fade, visible); }
+        for (CylTrack *track in recording.icons) { cyl_cross(track.move, visible, how); cyl_cross(track.fade, visible, how); }
 
     for (long page = layout.firstPage; page <= layout.lastPage + CYL_SPARE_PAGES; page++) {
         for (NSUInteger i = 0; i < full.count; i++)
@@ -513,6 +610,22 @@ static void cyl_read_grid(uint64_t lists, NSUInteger count, CylGeometry *g, NSAr
     }
 }
 
+// How far SpringBoard scrolls from one page to the next; 0 if it doesn't say. Where
+// the pages are doesn't tell: on the inner screen of an iPhone Duo they are moved
+// closer together while both are on the screen, and further apart next to it.
+static double cyl_page_step(uint64_t folderView)
+{
+    if (!r_responds(folderView, "_scrollOffsetForPageAtIndex:")) return 0;
+    // Any two pages of icons will do; SpringBoard numbers them from 100.
+    CGPoint at[2] = {{0}};
+    for (int i = 0; i < 2; i++) {
+        const int64_t page = 100 + i;
+        if (!r_msg2_main_struct_ret(folderView, "_scrollOffsetForPageAtIndex:", &at[i], sizeof(at[i]),
+                                    &page, sizeof(page), NULL, 0, NULL, 0, NULL, 0)) return 0;
+    }
+    return fabs(at[1].x - at[0].x);
+}
+
 // Where the pages are, and the frames of the icons on each, in reading order.
 static bool cyl_read_layout(const CylHome *home, CylLayout *layout, NSMutableDictionary<NSNumber *, NSArray<NSValue *> *> *pages)
 {
@@ -544,12 +657,16 @@ static bool cyl_read_layout(const CylHome *home, CylLayout *layout, NSMutableDic
         pageWidth = fmax(pageWidth, [read[1][p] CGRectValue].size.width);
     }
     layout->screenWidth = scroll.size.width;
+    const double turn = cyl_page_step(home->folderView);
+    if (turn > 50) [middles setArray:@[@0, @(turn)]];
     if (!cyl_read_steps(layout, middles, pageWidth, scroll.origin.x)) {
         printf("[CYLINDER] pages %.1f apart don't fit a screen of %.1f, scrolled to %.1f\n", layout->step, scroll.size.width, scroll.origin.x);
         return false;
     }
-    // Side by side, a page is what the scripts take for the screen.
-    const double step = layout->step, width = layout->visible > 1 ? pageWidth : scroll.size.width;
+    // Side by side, a page's step is what the scripts take for the screen, so that
+    // what they move by the width of it goes as far as a page turn.
+    const double step = layout->step, width = layout->visible > 1 ? step : scroll.size.width;
+    layout->inset = layout->visible > 1 ? (step - pageWidth) / 2 : 0;
     layout->firstPage = LONG_MAX;
     layout->lastPage = LONG_MIN;
     NSMutableSet<NSNumber *> *columns = [NSMutableSet set], *rows = [NSMutableSet set];

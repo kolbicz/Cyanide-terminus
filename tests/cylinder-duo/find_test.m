@@ -38,6 +38,7 @@ bool r_msg2_main_struct_ret(uint64_t o, const char *s, void *out, size_t n, cons
     (void)n; (void)a; (void)an; (void)b; (void)bn; (void)c; (void)cn; (void)d; (void)dn;
     id obj = (__bridge id)(void *)o; SEL sel = sel_registerName(s);
     NSInvocation *i = [NSInvocation invocationWithMethodSignature:[obj methodSignatureForSelector:sel]];
+    if (a && i.methodSignature.numberOfArguments > 2) [i setArgument:(void *)a atIndex:2];
     i.target = obj; i.selector = sel; [i invoke]; [i getReturnValue:out];
     return true;
 }

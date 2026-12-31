@@ -1,6 +1,6 @@
 // iPhone Duo's inner screen shows two pages and turns one at a time (issue 305).
-// Checks how far apart pages are taken to be, and that an animation waits while
-// its page crosses the screen. Shares find_test.m's stand-ins.
+// Checks how far apart pages are taken to be, and that a page which crosses the
+// screen moves with the others and ends in place. Shares find_test.m's stand-ins.
 #define main find_test_main
 #import "find_test.m"
 #undef main
@@ -31,6 +31,31 @@ static double at(CAAnimation *animation, double offset)
 
 static bool near(double a, double b) { return fabs(a - b) < 1e-6; }
 
+// Turns by `angle` as the page comes in and again as it leaves.
+static CAKeyframeAnimation *turning(double angle)
+{
+    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+    NSMutableArray *values = [NSMutableArray array], *times = [NSMutableArray array];
+    for (int i = -20; i <= 20; i++) {
+        [values addObject:[NSValue valueWithCATransform3D:CATransform3DMakeRotation(angle * i / 20, 0, 0, 1)]];
+        [times addObject:@((i + 20) / 40.0)];
+    }
+    a.values = values; a.keyTimes = times; a.additive = YES;
+    return a;
+}
+
+static double angle_at(CAKeyframeAnimation *a, double time)
+{
+    const CATransform3D t = [cyl_value_at(a, time) CATransform3DValue];
+    return fmod(atan2(t.m12, t.m11) + 4 * M_PI, 2 * M_PI);
+}
+static bool same_angle(double a, double b) { return fabs(remainder(a - b, 2 * M_PI)) < 0.02; }
+
+@interface TwoPageFolder : NSObject @end
+@implementation TwoPageFolder
+- (CGPoint)_scrollOffsetForPageAtIndex:(long long)page { return CGPointMake((page - 100) * 475.5, 0); }
+@end
+
 int main(void)
 {
     @autoreleasepool {
@@ -52,8 +77,8 @@ int main(void)
         NSArray *values = @[@0, @1, @0], *times = @[@0, @.5, @1];
         CylTrack *track = [CylTrack new];
         track.fade = keys(values, times);
-        cyl_hold(track.fade, 1);
-        CHECK([track.fade.values isEqual:values] && [track.fade.keyTimes isEqual:times], "one page to a screen: nothing waits");
+        cyl_cross(track.fade, 1, cyl_crossing(@[track]));
+        CHECK([track.fade.values isEqual:values] && [track.fade.keyTimes isEqual:times], "one page to a screen: nothing changes");
         CAAnimation *a = cyl_animation(track, 3, 400, 1);
         CHECK(near(at(a, 800), 0) && near(at(a, 1200), 1) && near(at(a, 1600), 0), "in place once");
 
@@ -61,16 +86,34 @@ int main(void)
             track.fade = cut == 0 ? keys(values, times)
                        : cut == 1 ? keys(@[@0, @.6, @.4, @0], @[@0, @.5, @.5, @1])      // a cut in the middle
                                   : keys(@[@0, @.9, @.9, @0], @[@0, @.45, @.55, @1]);   // no key there
-            cyl_hold(track.fade, 2);
+            cyl_cross(track.fade, 2, cyl_crossing(@[track]));
             a = cyl_animation(track, 3, 400, 2);
-            bool rests = true;
-            for (double x = 801; x < 1200; x += 7) rests = rests && near(at(a, x), 1);
-            CHECK(rests && near(at(a, 400), 0) && near(at(a, 1600), 0) && at(a, 600) < .7 && at(a, 1400) < .7,
-                  "waits from the right half to the left, then leaves (%d)", cut);
+            // First like the page that leaves meanwhile, then like the one that comes in.
+            bool together = true;
+            for (double x = 803; x < 1200; x += 7) together = together && fabs(at(a, x) - at(a, x < 1000 ? x + 400 : 1200 + (1200 - x))) < 1e-6;
+            CHECK(together && at(a, 1000) < .7 && near(at(a, 800), cut == 1 ? .6 : 1) && near(at(a, 400), 0) && near(at(a, 1600), 0),
+                  "moves with the others from the right half to the left (%d)", cut);
             bool sorted = true;
             for (NSUInteger i = 1; i < track.fade.keyTimes.count; i++) sorted = sorted && track.fade.keyTimes[i].doubleValue >= track.fade.keyTimes[i - 1].doubleValue;
             CHECK(sorted && track.fade.values.count == track.fade.keyTimes.count, "its keyframes stay in order");
         }
+
+        // A full turn is made with the page that leaves; two halves make one.
+        track.fade = nil; track.move = turning(2 * M_PI);
+        CHECK(cyl_crossing(@[track]) == CylCrossLeave, "a full turn");
+        cyl_cross(track.move, 2, CylCrossLeave);
+        bool same = true;
+        for (double t = .02; t < 1; t += .05) same = same && same_angle(angle_at(track.move, (1 + t) / 3), angle_at(track.move, (2 + t) / 3));
+        CHECK(same, "is the same on every page");
+        track.move = turning(M_PI);
+        CHECK(cyl_crossing(@[track]) == CylCrossBoth, "a half turn");
+        cyl_cross(track.move, 2, CylCrossBoth);
+        CHECK(same_angle(angle_at(track.move, 1.25 / 3), M_PI / 2) && same_angle(angle_at(track.move, 1.5 / 3), M_PI) &&
+              same_angle(angle_at(track.move, 1.75 / 3), 3 * M_PI / 2) && same_angle(angle_at(track.move, 2.0 / 3), 0), "goes on to a full one");
+
+        TwoPageFolder *folder = [TwoPageFolder new];
+        CHECK(cyl_page_step((uint64_t)(__bridge void *)folder) == 475.5, "SpringBoard says how far a turn goes");
+        CHECK(cyl_page_step((uint64_t)(__bridge void *)[NSObject new]) == 0, "or doesn't");
         return gFailures ? 1 : 0;
     }
 }

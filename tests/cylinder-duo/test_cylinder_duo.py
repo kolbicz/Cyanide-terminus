@@ -105,10 +105,11 @@ class CylinderDuoCompiledTests(unittest.TestCase):
         self.assertIn("main-controller fallback still works", out)
 
     @unittest.skipUnless(sys.platform == "darwin", "needs Mac Catalyst")
-    def test_effects_wait_while_a_page_crosses_a_two_page_screen(self):
+    def test_a_page_that_crosses_a_two_page_screen_moves_with_the_others(self):
         out = self.run_source("side_by_side_test.m")
         self.assertIn("Duo: two pages, half a screen a turn", out)
-        self.assertEqual(out.count("waits from the right half to the left"), 3)
+        self.assertEqual(out.count("moves with the others from the right half to the left"), 3)
+        self.assertIn("SpringBoard says how far a turn goes", out)
 
     @unittest.skipUnless(sys.platform == "darwin", "needs Mac Catalyst")
     def test_no_effect_starts_while_icons_are_edited(self):
