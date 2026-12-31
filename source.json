@@ -85,7 +85,7 @@
       ],
       "appPermissions": {
         "privacy": {
-          "NSLocationWhenInUseUsageDescription": "Cyanide uses your location to show local weather in NiceBar Lite."
+          "NSLocationWhenInUseUsageDescription": "Cyanide uses your location to show local weather in NiceBar Lite and Atria Lite."
         }
       }
     }

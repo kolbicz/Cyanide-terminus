@@ -66,13 +66,16 @@
 #import "tweaks/switcher_autoclose.h"
 #import "tweaks/carrier_alias.h"
 #import "tweaks/cylinder.h"
+#import "tweaks/atria.h"
 #import "CarrierAliasViewController.h"
 #import "CylinderEffectsViewController.h"
+#import "AtriaViewController.h"
 #import "AppPickerViewController.h"
 #import "tweaks/hide_home_bar.h"
 #import "tweaks/QuickLoader.h"
 #import "tweaks/RepoTweaks.h"
 #import "tweaks/sb_materials.h"
+#import <CoreLocation/CoreLocation.h>
 #import <CoreMotion/CoreMotion.h>
 #import <os/lock.h>
 
@@ -637,6 +640,9 @@ NSString * const kSettingsCarrierAliasEnabled = @"CarrierAliasEnabled";
 NSString * const kSettingsCarrierAliasRules = @"CarrierAliasRules";
 NSString * const kSettingsCylinderEnabled = @"CylinderEnabled";
 NSString * const kSettingsCylinderEffect = @"CylinderEffect";
+NSString * const kSettingsAtriaEnabled = @"AtriaEnabled";
+NSString * const kSettingsAtriaOptions = @"AtriaOptions";
+static NSString * const kSettingsAtriaWeather = @"AtriaWeather";
 NSString * const kSettingsSwitcherAutoCloseBundles = @"SwitcherAutoCloseBundles";
 NSString * const kSettingsInstallRightAway = @"InstallRightAway";
 NSString * const kSettingsFastLockXLiteEnabled = @"FastLockXLiteEnabled";
@@ -1176,6 +1182,11 @@ static bool settings_stop_cylinder_registered(BOOL springboardWillDie)
     return cylinder_stop_in_session();
 }
 
+static bool settings_stop_atria_registered(BOOL springboardWillDie)
+{
+    return springboardWillDie ? false : atria_stop_in_session();
+}
+
 // Bundle IDs from the setting: separated by commas, spaces or new lines.
 static NSArray<NSString *> *settings_autoclose_bundles(NSUserDefaults *d)
 {
@@ -1318,6 +1329,8 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsCarrierAliasEnabled, "Carrier Alias", NULL, settings_stop_carrieralias_registered, carrieralias_forget_remote_state, NULL, NO, NO },
         // BOTH NO: it runs in SpringBoard on its own.
         { kSettingsCylinderEnabled, "Cylinder", NULL, settings_stop_cylinder_registered, cylinder_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: it runs in SpringBoard on its own.
+        { kSettingsAtriaEnabled, "Atria Lite", NULL, settings_stop_atria_registered, NULL, NULL, NO, NO },
         { kSettingsGravityLiteEnabled, "Gravity Lite", settings_request_gravitylite_stop, settings_stop_gravitylite_registered, gravitylite_forget_remote_state, NULL, YES, YES },
         { kSettingsThemerEnabled, "Themer", settings_request_themer_stop, settings_stop_themer_registered, themer_forget_remote_state, settings_themer_running, YES, YES },
         { kSettingsSnowBoardLiteEnabled, "SnowBoard Lite", NULL, settings_stop_themer_registered, themer_forget_remote_state, NULL, YES, YES },
@@ -1674,6 +1687,7 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsSwitcherAutoCloseEnabled,
             kSettingsCarrierAliasEnabled,
             kSettingsCylinderEnabled,
+            kSettingsAtriaEnabled,
             kSettingsDSDisableAppLibrary,
             kSettingsDSDisableIconFlyIn,
             kSettingsDSHideNewAppDots,
@@ -9432,6 +9446,71 @@ static bool settings_refit_cylinder(NSUserDefaults *d)
     return ok;
 }
 
+static BOOL settings_key_is_atria(NSString *key)
+{
+    return [key isEqualToString:kSettingsAtriaEnabled] || [key isEqualToString:kSettingsAtriaOptions];
+}
+
+static void settings_schedule_live_apply_for_key(NSString *key);
+static volatile int g_atria_weather_requested = 0;
+
+// Where the iPhone is and the weather there, the way NiceBar Lite gets it. From
+// then on SpringBoard keeps the weather current; only the place needs this again.
+static void settings_atria_refresh_weather(NSUserDefaults *d)
+{
+    if (![d boolForKey:kSettingsAtriaEnabled] || !atria_wants_weather([d dictionaryForKey:kSettingsAtriaOptions])) return;
+    NSDate *last = [d dictionaryForKey:kSettingsAtriaWeather][@"date"];
+    if (last && fabs(last.timeIntervalSinceNow) < kNiceBarLiteWeatherRefreshInterval) return;
+    if (!__sync_bool_compare_and_swap(&g_atria_weather_requested, 0, 1)) return;
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // Its own one: NiceBar Lite may be asking the shared one for Fahrenheit.
+        static CyanideNiceBarWeatherRefresher *refresher;
+        static CLGeocoder *geocoder;
+        if (!refresher) {
+            refresher = [CyanideNiceBarWeatherRefresher new];
+            geocoder = [CLGeocoder new];
+        }
+        [refresher refreshWeatherForce:NO useCelsius:YES completion:^(BOOL ok, NSString *text, NSNumber *temp, NSNumber *code, BOOL fetched) {
+            CLLocation *location = [CLLocationManager new].location;
+            if (!ok || !temp || !code || !location) {
+                __sync_lock_release(&g_atria_weather_requested);
+                log_user("[ATRIA] No weather. Check the internet connection, and that Cyanide may use your location (Settings > Privacy & Security > Location Services).\n");
+                return;
+            }
+            [geocoder reverseGeocodeLocation:location completionHandler:^(NSArray<CLPlacemark *> *places, NSError *error) {
+                NSMutableDictionary *weather = [@{
+                    // About a kilometer: enough for the weather.
+                    @"latitude": @(round(location.coordinate.latitude * 100) / 100),
+                    @"longitude": @(round(location.coordinate.longitude * 100) / 100),
+                    @"temperature": temp, @"code": code, @"date": [NSDate date],
+                } mutableCopy];
+                weather[@"place"] = places.firstObject.locality ?: places.firstObject.administrativeArea;
+                NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+                const BOOL first = ![defaults dictionaryForKey:kSettingsAtriaWeather];
+                [defaults setObject:weather forKey:kSettingsAtriaWeather];
+                __sync_lock_release(&g_atria_weather_requested);
+                // Without a connection the labels have an older place, which can wait for the next run.
+                if (first || g_springboard_rc_ready) settings_schedule_live_apply_for_key(kSettingsAtriaOptions);
+            }];
+        }];
+    });
+}
+
+static bool settings_apply_atria(NSUserDefaults *d)
+{
+    bool ok = atria_apply_in_session([d dictionaryForKey:kSettingsAtriaOptions], [d dictionaryForKey:kSettingsAtriaWeather]);
+    settings_mark_tweak_applied(kSettingsAtriaEnabled, ok && [d boolForKey:kSettingsAtriaEnabled]);
+    return ok;
+}
+
+// After a layout step changed what Atria builds on.
+static bool settings_refit_atria(NSUserDefaults *d)
+{
+    if (![d boolForKey:kSettingsAtriaEnabled] || !settings_tweak_is_applied(kSettingsAtriaEnabled)) return true;
+    return settings_apply_atria(d);
+}
+
 static BOOL settings_key_is_autoclose(NSString *key)
 {
     return [key isEqualToString:kSettingsSwitcherAutoCloseEnabled];
@@ -10069,6 +10148,30 @@ static void settings_schedule_live_apply_for_key(NSString *key)
         return;
     }
 
+    if (settings_key_is_atria(key)) {
+        // Edited while off: a removal that still has to run stays pending.
+        if (![d boolForKey:kSettingsAtriaEnabled] && ![key isEqualToString:kSettingsAtriaEnabled]) return;
+        settings_atria_refresh_weather(d);
+        settings_mark_tweak_applied(kSettingsAtriaEnabled, NO);
+        settings_notify_package_queue_changed_async();
+        if (!g_springboard_rc_ready) return;
+        static int latest;
+        const int mine = __sync_add_and_fetch(&latest, 1);
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{
+            @synchronized (settings_rc_lock()) {
+                // Sliders send many changes; the last one has them all.
+                if (mine != __sync_fetch_and_add(&latest, 0)) return;
+                if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
+                const BOOL on = [d boolForKey:kSettingsAtriaEnabled];
+                bool ok = on ? settings_apply_atria(d) : atria_stop_in_session();
+                printf("[SETTINGS] live Atria Lite %s result=%d\n", on ? "apply" : "stop", ok);
+                settings_refit_cylinder(d);
+            }
+            settings_notify_package_queue_changed_async();
+        });
+        return;
+    }
+
     if (settings_key_is_carrieralias(key)) {
         if ([d boolForKey:kSettingsCarrierAliasEnabled] && g_springboard_rc_ready) {
             dispatch_async(dispatch_get_global_queue(0, 0), ^{
@@ -10513,6 +10616,7 @@ static void settings_schedule_live_apply_for_key(NSString *key)
             settings_mark_tweak_applied(kSettingsSBCEnabled,
                                         ok && [d boolForKey:kSettingsSBCEnabled]);
             printf("[SETTINGS] live SBC apply result=%d\n", ok);
+            settings_refit_atria(d);
             settings_refit_cylinder(d);
             log_user("%s SBCustomizer settings %s live through SpringBoard.\n",
                      ok ? "[OK]" : "[WARN]",
@@ -10666,6 +10770,8 @@ void settings_register_defaults(void)
         kSettingsCarrierAliasRules: @[],
         kSettingsCylinderEnabled: @NO,
         kSettingsCylinderEffect: @"Cube",
+        kSettingsAtriaEnabled: @NO,
+        kSettingsAtriaOptions: @{},
         kSettingsSwitcherAutoCloseBundles: @"",
         kSettingsInstallRightAway: @YES,
 
@@ -10903,6 +11009,9 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runAutoClose = settings_enabled_tweak_should_run(d, kSettingsSwitcherAutoCloseEnabled, springBoardPendingOnly);
             BOOL runCarrierAlias = settings_enabled_tweak_should_run(d, kSettingsCarrierAliasEnabled, springBoardPendingOnly);
             BOOL runCylinder = settings_enabled_tweak_should_run(d, kSettingsCylinderEnabled, springBoardPendingOnly);
+            BOOL runAtria = settings_enabled_tweak_should_run(d, kSettingsAtriaEnabled, springBoardPendingOnly);
+            if (runAtria) settings_atria_refresh_weather(d);
+            BOOL removesAtria = ![d boolForKey:kSettingsAtriaEnabled] && settings_tweak_is_applied(kSettingsAtriaEnabled);
             BOOL runThemer = settings_enabled_tweak_should_run(d, kSettingsThemerEnabled, springBoardPendingOnly);
             BOOL runSnowBoardLite = settings_enabled_tweak_should_run(d, kSettingsSnowBoardLiteEnabled, springBoardPendingOnly);
             BOOL runLiveWP = settings_enabled_tweak_should_run(d, kSettingsLiveWPEnabled, springBoardPendingOnly);
@@ -10946,7 +11055,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 forceSpringBoardRefresh = NO;
                 if (runCarPlaySiri) resetPowercuff = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runAtria || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             if (oneConnection && needsSpringBoard && runPowercuff && !settings_tweak_needs_apply(kSettingsPowercuffEnabled)) {
                 runPowercuff = NO;   // a full run; it's still in effect
@@ -10991,6 +11100,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAutoClose) total++;
             if (runCarrierAlias) total++;
             if (runCylinder) total++;
+            if (runAtria) total++;
             if (runStageStrip) total++;
             if (runFastLockXLite) total++;
             if (runQuickLoader) total++;
@@ -11015,6 +11125,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAutoClose) [enabledTweaks addObject:@"switcher-autoclose"];
             if (runCarrierAlias) [enabledTweaks addObject:@"carrier-alias"];
             if (runCylinder) [enabledTweaks addObject:@"cylinder"];
+            if (runAtria) [enabledTweaks addObject:@"atria"];
             if (runGravityLite) [enabledTweaks addObject:[NSString stringWithFormat:@"gravity(%ld%%)", (long)[d integerForKey:kSettingsGravityLiteMagnitudePct]]];
             if (runCarPlaySiri) [enabledTweaks addObject:@"carplay-without-siri"];
             if (runPowercuff) [enabledTweaks addObject:[NSString stringWithFormat:@"power(%@)", [d stringForKey:kSettingsPowercuffLevel] ?: @"nominal"]];
@@ -12128,6 +12239,27 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                             sbcustomizer_restore_home_labels();
                         }
                         settings_mark_tweak_applied(kSettingsSBCDockLabels, wantDockLabels);
+                    }
+
+                    if ((sessionLost = settings_run_session_lost_locked())) {
+                        runCompletionMessage = sessionLost;
+                        return;
+                    }
+                    // After the layout steps, whose changes it builds on.
+                    if (runAtria) {
+                        settings_progress(&step, total, "Applying Atria Lite's layout");
+                        // Asked for when the run began. Not forever: iOS may be asking about the location.
+                        for (int i = 0; i < 100 && g_atria_weather_requested; i++) usleep(100000);
+                        bool ok = settings_apply_atria(d);
+                        printf("[SETTINGS] Atria Lite result=%d\n", ok);
+                        if (!ok) [runWarnings addObject:@"Atria Lite"];
+                    } else if ((runSBC || runLayoutExtras || restoreLayoutExtras) &&
+                               !settings_refit_atria(d)) {
+                        [runWarnings addObject:@"Atria Lite"];
+                    }
+                    if ((runAtria || removesAtria) && !runCylinder &&
+                        !(runSBC || runLayoutExtras || restoreLayoutExtras) && !settings_refit_cylinder(d)) {
+                        [runWarnings addObject:@"Cylinder"];
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -17983,6 +18115,22 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)atriaRows
+{
+    return @[ @{ @"kind": @"button", @"title": @"Edit Layout…", @"action": @"atria-edit" } ];
+}
+
+- (void)presentAtriaEditor
+{
+    AtriaViewController *editor = [[AtriaViewController alloc]
+        initWithSettings:[NSUserDefaults.standardUserDefaults dictionaryForKey:kSettingsAtriaOptions]
+                onChange:^(NSDictionary *settings) {
+            [NSUserDefaults.standardUserDefaults setObject:settings forKey:kSettingsAtriaOptions];
+            settings_schedule_live_apply_for_key(kSettingsAtriaOptions);
+        }];
+    [self.navigationController pushViewController:editor animated:YES];
+}
+
 - (void)presentCylinderPicker
 {
     __weak typeof(self) weakSelf = self;
@@ -18216,6 +18364,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionSwitcherAutoClose: return self.switcherAutoCloseRows;
         case SectionCarrierAlias: return self.carrierAliasRows;
         case SectionCylinder: return self.cylinderRows;
+        case SectionAtria: return self.atriaRows;
         case SectionLiveWP: return self.liveWPRows;
         case SectionQuickLoader: return self.quickLoaderRows;
         case SectionRepoTweaks: return self.repoTweaksRows;
@@ -18247,6 +18396,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
         @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
         @{ @"title": @"Cylinder",           @"icon": @"cube.transparent",                    @"color": [UIColor systemIndigoColor], @"section": @(SectionCylinder) },
+        @{ @"title": @"Atria Lite",         @"icon": @"square.grid.3x3.fill",                @"color": [UIColor systemOrangeColor], @"section": @(SectionAtria) },
         @{ @"title": @"Location Simulator", @"icon": @"location.fill",                       @"color": [UIColor systemGreenColor],  @"section": @(SectionLocationSim) },
         @{ @"title": @"SnowBoard Lite",     @"icon": @"square.stack.3d.up.fill",             @"color": [UIColor systemCyanColor],   @"section": @(SectionSnowBoardLite) },
         @{ @"title": @"LiveWP",             @"icon": @"play.rectangle.fill",                 @"color": [UIColor systemPurpleColor], @"section": @(SectionLiveWP) },
@@ -18571,6 +18721,11 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
     if (s == SectionCylinder) {
         return @"Pages move in 3D while you swipe between them.\n\n"
                @"Run Cyanide after choosing, and keep it open with the screen on until the run finishes. New icons and pages get the effect too; run it again after moving many icons, adding widgets or changing the size of the home screen grid. A respring removes it until the next run.";
+    }
+    if (s == SectionAtria) {
+        return @"Changes the layout of the home screen, for all pages or page by page.\n\n"
+               @"Run Cyanide after changing it, and keep it open with the screen on until the run finishes. While SpringBoard is connected, changes show right away. A new page gets its size, label and background with the next run. A respring removes everything until the next run.\n\n"
+               @"The weather comes from Open-Meteo for your current location. SpringBoard asks for it again about every ten minutes, also with Cyanide closed. After you travel, run Cyanide again for the new place.";
     }
     if (s == SectionCarrierAlias) {
         return @"Shows your own names for your carriers. A name follows the carrier, not the SIM slot, so it stays right when eSIMs trade places. "
@@ -23139,6 +23294,12 @@ void cyanide_present_contact(UIViewController *host)
     if (indexPath.section == SectionCylinder) {
         NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
         if ([row[@"action"] isEqualToString:@"cylinder-pick"]) [self presentCylinderPicker];
+        return;
+    }
+
+    if (indexPath.section == SectionAtria) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        if ([row[@"action"] isEqualToString:@"atria-edit"]) [self presentAtriaEditor];
         return;
     }
 

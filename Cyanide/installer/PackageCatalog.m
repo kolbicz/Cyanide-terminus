@@ -136,6 +136,7 @@ static const NSInteger kSecCarPlay          = SectionCarPlay;
 static const NSInteger kSecSwitcherAutoClose = SectionSwitcherAutoClose;
 static const NSInteger kSecCarrierAlias     = SectionCarrierAlias;
 static const NSInteger kSecCylinder         = SectionCylinder;
+static const NSInteger kSecAtria            = SectionAtria;
 
 + (NSArray<Package *> *)allPackages
 {
@@ -428,6 +429,19 @@ static const NSInteger kSecCylinder         = SectionCylinder;
                                           isNew:YES];
         cylinder.settingsSection = kSecCylinder;
 
+        Package *atria = [[Package alloc] initWithIdentifier:@"com.darksword.atria"
+                                           name:@"Atria Lite"
+                               shortDescription:@"Your own home screen layout"
+                                longDescription:@"Changes the layout of the home screen: rows, columns, spacing and margins, the size of icons and widgets, a greeting with the weather or a title above the icons, a blurred background, the dock and the page dots. Each page can have its own layout.\n\nPages whose icons would not fit keep their rows and columns.\n\nApplied in memory: a respring undoes it until the next Cyanide run.\n\nBased on Atria by ren7995 (GPL-3.0), after the iOS 27 port in jinsb by 34306. Weather by Open-Meteo, for your current location."
+                                        version:@"1.0"
+                                         author:@"ren7995"
+                                       category:@"Home Screen"
+                                     symbolName:@"square.grid.3x3"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsAtriaEnabled
+                                          isNew:YES];
+        atria.settingsSection = kSecAtria;
+
         Package *quickLoader = [[Package alloc] initWithIdentifier:@"com.darksword.quickloader"
                                            name:@"QuickLoader"
                                shortDescription:@"Executes custom .js code"
@@ -613,6 +627,7 @@ static const NSInteger kSecCylinder         = SectionCylinder;
             lockedPreviews,
             carrierAlias,
             cylinder,
+            atria,
             autoClose,
             carPlayWithoutSiri,
             quickLoader,

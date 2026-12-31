@@ -7490,6 +7490,184 @@ The effects are from Cylinder by Reed Weichler and Ryan Nair (MIT License), by t
 运行结束前，请保持 Cyanide 打开且屏幕点亮。效果仅在内存中生效，注销后会失效，直到下次运行 Cyanide。
 
 这些效果来自 Reed Weichler 和 Ryan Nair 的 Cylinder（MIT 许可证），各效果的作者见列表。根据滚动位置播放效果是 ossieandco 的创意 (lara-f2)。</string>
+		<key>Good morning</key>
+		<string>早上好</string>
+		<key>Good afternoon</key>
+		<string>下午好</string>
+		<key>Good evening</key>
+		<string>晚上好</string>
+		<key>Columns</key>
+		<string>列数</string>
+		<key>Rows</key>
+		<string>行数</string>
+		<key>Icon size</key>
+		<string>图标大小</string>
+		<key>Widget size</key>
+		<string>小组件大小</string>
+		<key>Horizontal spacing</key>
+		<string>水平间距</string>
+		<key>Vertical spacing</key>
+		<string>垂直间距</string>
+		<key>Top margin</key>
+		<string>上边距</string>
+		<key>Bottom margin</key>
+		<string>下边距</string>
+		<key>Left margin</key>
+		<string>左边距</string>
+		<key>Right margin</key>
+		<string>右边距</string>
+		<key>Move down</key>
+		<string>下移</string>
+		<key>Move right</key>
+		<string>右移</string>
+		<key>Greeting on the first page</key>
+		<string>第一页显示问候语</string>
+		<key>Greeting text</key>
+		<string>问候语文字</string>
+		<key>Titles on the other pages</key>
+		<string>其他页面显示标题</string>
+		<key>Page title</key>
+		<string>页面标题</string>
+		<key>Font</key>
+		<string>字体</string>
+		<key>Text color</key>
+		<string>文字颜色</string>
+		<key>Text shadow</key>
+		<string>文字阴影</string>
+		<key>Text size</key>
+		<string>文字大小</string>
+		<key>Blur behind the icons</key>
+		<string>图标后方的模糊背景</string>
+		<key>Blur strength</key>
+		<string>模糊强度</string>
+		<key>Corner radius</key>
+		<string>圆角半径</string>
+		<key>Tint color</key>
+		<string>着色颜色</string>
+		<key>Tint strength</key>
+		<string>着色强度</string>
+		<key>Top edge</key>
+		<string>上边缘</string>
+		<key>Bottom edge</key>
+		<string>下边缘</string>
+		<key>Left edge</key>
+		<string>左边缘</string>
+		<key>Right edge</key>
+		<string>右边缘</string>
+		<key>Hide app names</key>
+		<string>隐藏 App 名称</string>
+		<key>Hide app names in folders</key>
+		<string>隐藏文件夹中的 App 名称</string>
+		<key>Hide names in the App Library</key>
+		<string>隐藏 App 资源库中的名称</string>
+		<key>Hide badges</key>
+		<string>隐藏角标</string>
+		<key>Hide folder backgrounds</key>
+		<string>隐藏文件夹背景</string>
+		<key>Shadow under icons</key>
+		<string>图标阴影</string>
+		<key>Icon size in folders too</key>
+		<string>图标大小也用于文件夹</string>
+		<key>Hide the dock</key>
+		<string>隐藏程序坞</string>
+		<key>Background opacity</key>
+		<string>背景不透明度</string>
+		<key>Hide the page dots</key>
+		<string>隐藏页面圆点</string>
+		<key>Turn off the Today page</key>
+		<string>关闭“今天”页面</string>
+		<key>Turn off the App Library page</key>
+		<string>关闭 App 资源库页面</string>
+		<key>No iPad Dock swipe in apps</key>
+		<string>App 内禁用 iPad 程序坞轻扫手势</string>
+		<key>Default</key>
+		<string>默认</string>
+		<key>Grid and Size</key>
+		<string>网格与大小</string>
+		<key>Spacing and Margins</key>
+		<string>间距与边距</string>
+		<key>Greeting and Titles</key>
+		<string>问候语与标题</string>
+		<key>Icons</key>
+		<string>图标</string>
+		<key>Page Dots</key>
+		<string>页面圆点</string>
+		<key>Pages and Gestures</key>
+		<string>页面与手势</string>
+		<key>A page whose icons or widgets would not fit keeps its rows and columns.</key>
+		<string>如果某一页的图标或小组件放不下，该页会保持原有的行数和列数。</string>
+		<key>%GREETING% becomes Good morning, Good afternoon or Good evening. For the weather, use %TEMPERATURE%, %CONDITION% and %LOCATION%. Titles without a text show the page's number.</key>
+		<string>%GREETING% 会变为“早上好”、“下午好”或“晚上好”。显示天气可使用 %TEMPERATURE%、%CONDITION% 和 %LOCATION%。没有文字的标题会显示页码。</string>
+		<key>These don't change the iPad Dock.</key>
+		<string>这些设置不会改变 iPad 程序坞。</string>
+		<key>No Layout Found</key>
+		<string>未找到布局</string>
+		<key>Copy a layout from Atria Lite in Cyanide first.</key>
+		<string>请先在 Cyanide 的 Atria Lite 中拷贝布局。</string>
+		<key>Reset all of Atria Lite's settings, for every page?</key>
+		<string>要还原 Atria Lite 在所有页面的全部设置吗？</string>
+		<key>Reset this page's own settings?</key>
+		<string>要还原此页面自己的设置吗？</string>
+		<key>All pages</key>
+		<string>所有页面</string>
+		<key>Page %ld</key>
+		<string>第 %ld 页</string>
+		<key>A page can have its own values: choose it here. Tap a name to type a value or reset it.</key>
+		<string>每一页都可以有自己的数值，在此选择页面。轻点名称可输入数值或还原。</string>
+		<key>What you change here is only for this page. Gray values come from All pages.</key>
+		<string>此处的更改仅用于这一页。灰色数值来自“所有页面”。</string>
+		<key>Settings for</key>
+		<string>设置对象</string>
+		<key>Copy Layout</key>
+		<string>拷贝布局</string>
+		<key>Paste Layout</key>
+		<string>粘贴布局</string>
+		<key>Reset This Page</key>
+		<string>还原此页面</string>
+		<key>Page number</key>
+		<string>页码</string>
+		<key>Layout Copied</key>
+		<string>布局已拷贝</string>
+		<key>Paste it in a message or a note to share or keep it.</key>
+		<string>可粘贴到信息或备忘录中进行分享或保存。</string>
+		<key>Edit Layout…</key>
+		<string>编辑布局…</string>
+		<key>Your own home screen layout</key>
+		<string>自定义主屏幕布局</string>
+		<key>Changes the layout of the home screen, for all pages or page by page.
+
+Run Cyanide after changing it, and keep it open with the screen on until the run finishes. While SpringBoard is connected, changes show right away. A new page gets its size, label and background with the next run. A respring removes everything until the next run.
+
+The weather comes from Open-Meteo for your current location. SpringBoard asks for it again about every ten minutes, also with Cyanide closed. After you travel, run Cyanide again for the new place.</key>
+		<string>更改主屏幕布局，可用于所有页面，也可逐页设置。
+
+更改后请运行 Cyanide，运行结束前请保持其打开且屏幕点亮。连接到 SpringBoard 时，更改会立即显示。新页面的图标大小、标签和背景会在下次运行时生效。注销后所有更改都会失效，直到下次运行。
+
+天气数据来自 Open-Meteo，取自你的当前位置。SpringBoard 大约每十分钟更新一次，Cyanide 关闭时也会更新。到了新的地方后，请再次运行 Cyanide 以更新位置。</string>
+		<key>Changes the layout of the home screen: rows, columns, spacing and margins, the size of icons and widgets, a greeting with the weather or a title above the icons, a blurred background, the dock and the page dots. Each page can have its own layout.
+
+Pages whose icons would not fit keep their rows and columns.
+
+Applied in memory: a respring undoes it until the next Cyanide run.
+
+Based on Atria by ren7995 (GPL-3.0), after the iOS 27 port in jinsb by 34306. Weather by Open-Meteo, for your current location.</key>
+		<string>更改主屏幕布局：行数、列数、间距和边距、图标和小组件大小、图标上方带天气的问候语或标题、模糊背景、程序坞和页面圆点。每一页都可以有自己的布局。
+
+图标放不下的页面会保持原有的行数和列数。
+
+仅在内存中生效，注销后会失效，直到下次运行 Cyanide。
+
+基于 ren7995 的 Atria（GPL-3.0），参考了 34306 的 jinsb 中的 iOS 27 移植版。天气数据来自 Open-Meteo，取自你的当前位置。</string>
+		<key>Blurred Background</key>
+		<string>模糊背景</string>
+		<key>Atria</key>
+		<string>Atria</string>
+		<key>Atria Lite</key>
+		<string>Atria Lite</string>
+		<key>Weather icon before the greeting</key>
+		<string>问候语前显示天气图标</string>
+		<key>Center text</key>
+		<string>文字居中</string>
 	</dict>
 </dict>
 </plist>

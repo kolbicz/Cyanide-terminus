@@ -32,7 +32,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Cyanide uses your location to show local weather in NiceBar Lite.</string>
+	<string>Cyanide uses your location to show local weather in NiceBar Lite and Atria Lite.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

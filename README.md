@@ -77,6 +77,7 @@ in **OTA Updates** was tested on an iPhone 11 Pro with 27.2.1.
 | --- | --- |
 | **SBCustomizer** | Custom dock, grid, app placement, and page counts |
 | **Home Layout Extras** | Extra home/dock padding and per-icon scaling |
+| **Atria Lite** | Your own layout for all pages or page by page: grid, spacing, icon and widget size, a greeting with the weather or page titles, blurred backgrounds, dock and page dots |
 
 ### SpringBoard
 
@@ -457,6 +458,7 @@ iOS/iPadOS 18.7.2 and 26.1. Later builds are outside this kernel exploit window.
 - [FilzaJailed27](https://github.com/34306/FilzaJailed27) by [Huy Nguyen](https://github.com/34306) (`@Little_34306`): the sandbox token method Cyanide's root file access on iOS 27 is based on. See the [FilzaJailed27 credits](https://github.com/34306/FilzaJailed27#credit) for the full list.
 - [hotd0g](https://github.com/lostfnm/hotd0g) by Simon Münch (`lostfnm`): file access on iOS 27 without the exploit, taken from [WQ Files](https://github.com/kolbicz/WQFiles) (GPL-3.0-or-later).
 - [Cylinder](https://github.com/rweichler/cylinder) by Reed Weichler and [Cylinder-Reborn](https://github.com/ryannair05/Cylinder-Reborn) by Ryan Nair (MIT): the effect scripts Cylinder plays, by Beta382, cylgom, gertab, JGTweaks, KnifeOfPi, Qaanol, r_idn, rweichler, supermamon and ViktorX11. Playing them from the scroll position is an idea of [`ossieandco`](https://github.com/Ping-2o/lara-f2/pull/238) (lara-f2).
+- [Atria](https://github.com/ren7995/Atria) by `ren7995` (GPL-3.0), in the iOS 27 port from [jinsb](https://github.com/34306/jinsb) by [Huy Nguyen](https://github.com/34306): the home screen layout tweak Atria Lite is a port of. Its weather comes from [Open-Meteo](https://open-meteo.com).
 - [Lua](https://www.lua.org) 5.5.1 by Lua.org, PUC-Rio (MIT): runs those scripts.
 - [Stasis](https://github.com/forcequitOS/Stasis) by `forcequitOS` (MIT, © 2025 Taj • forcequitOS), based on OTADisabler by `ichitaso`: the settings Block Updates uses on iOS 27.
 - [Facet](https://github.com/huami1314/Facet) by `huamidev`, which credits [Nugget](https://github.com/leminlimez/Nugget) by `leminlimez`: the setting names for Parallax and AirDrop for Everyone.
@@ -539,6 +541,10 @@ under Settings → About → Licenses.
 [WQ Files](https://github.com/kolbicz/WQFiles) and
 [hotd0g](https://github.com/lostfnm/hotd0g) and remain under
 **GPL-3.0-or-later**.
+
+`Cyanide/tweaks/atria.m` adapts Atria, Copyright (c) 2021-2023 ren7995, and
+remains under **GPL-3.0**
+([text](Cyanide/terminus/LICENSE-Terminus-GPL-3.0.txt)).
 
 Cylinder's effect scripts and Lua are under the **MIT License**:
 [Cylinder](Cyanide/LICENSE-Cylinder), [Lua](Cyanide/LICENSE-Lua).
