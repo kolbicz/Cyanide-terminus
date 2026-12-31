@@ -44,6 +44,9 @@ typedef NS_ENUM(NSInteger, PackageInstallKind) {
 @property (nonatomic, readonly, copy, nullable) NSString *repoNativeEnabledKey;
 @property (nonatomic, readonly, assign) BOOL repoTweakIsScript;
 @property (nonatomic, readonly, assign) BOOL isJinsb;
+// The icon its source has for it.
+@property (nonatomic, copy, nullable) NSString *repoIconPath;
+@property (nonatomic)                    BOOL isAppTweak;     // made for an app, not for SpringBoard
 // The jinsb tweak that installing this activates: itself, or the script loaded
 // in QuickLoader. nil if it isn't one.
 @property (nonatomic, readonly, copy, nullable) NSString *jinsbTweakName;

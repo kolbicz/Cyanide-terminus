@@ -570,7 +570,9 @@ Both also take tweaks made for [jinsb](https://github.com/34306/jinsb):
 - Add a jinsb source like any other, for example
   `https://raw.githubusercontent.com/Mr-P0tat00/jinsb-duobar/main` (DuoBar and
   TimeMover). An address that doesn't end in a `.json` file gets `/repo.json`.
-  A package is only used if its checksum matches.
+  Its packages can be files of their own or have their scripts in the source. A
+  package that doesn't match its checksum isn't used, and those made for an app
+  are listed as disabled.
 - QuickLoader opens a package's `.json` file, or a `.js` file whose first line
   is `// @jinsb`.
 - These scripts run inside SpringBoard, so they go on after Cyanide is closed.

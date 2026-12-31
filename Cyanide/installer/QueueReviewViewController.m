@@ -441,7 +441,7 @@ static BOOL QueuePackageIsHideHomeBar(Package *pkg)
     }
     cell.detailTextLabel.font = [UIFont systemFontOfSize:12.0];
     UIColor *queueIconColor = (s == QueueReviewSectionReApply) ? UIColor.tertiaryLabelColor : CYSpectrumColor((NSUInteger)indexPath.row);
-    cell.imageView.image = CYIconBadgeImage(pkg.symbolName, queueIconColor, 32.0);
+    cell.imageView.image = CYPackageIcon(pkg, queueIconColor, 32.0);
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     cell.accessoryView = [self canApplyAlone:pkg] ? [self applyAloneAccessoryForPackage:pkg]
                                                     : CYAccessoryWithJinsbPill(pkg.isJinsb, nil);

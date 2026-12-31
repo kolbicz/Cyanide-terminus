@@ -6720,6 +6720,8 @@ Proceed?</key>
 Cyanide 对 JINSB 插件的支持仍在开发中。使用此插件可能会引发问题，例如 SpringBoard 崩溃，也可能破坏其他插件的功能。请谨慎使用！
 
 要继续吗？</string>
+		<key>App tweaks are currently not supported</key>
+		<string>目前不支持用于 App 的插件</string>
 		<key>This tweak is only for iPhone Duo.</key>
 		<string>此插件仅适用于 iPhone Duo。</string>
 		<key>This tweak isn't made for iPhone Duo.</key>

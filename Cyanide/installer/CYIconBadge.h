@@ -16,6 +16,12 @@ UIImage *CYIconBadgeImage(NSString *sfSymbol, UIColor *color, CGFloat size);
 UIImage *CYIconBadgeCached(NSString *style, NSString *_Nullable sfSymbol, UIColor *color, CGFloat size,
                            UIImage * (NS_NOESCAPE ^render)(void));
 UIColor *CYSpectrumColor(NSUInteger index);
+// A picture from a source, as an icon. nil if it can't be read.
+UIImage *_Nullable CYIconFromFile(NSString *_Nullable path, CGFloat size);
+// A tweak's icon: the one its source has for it, a white wrench on a color of
+// its own for a JINSB tweak without one, or its symbol in `color`.
+@class Package;
+UIImage *CYPackageIcon(Package *package, UIColor *color, CGFloat size);
 UIView *CYSectionHeaderView(NSString *title);
 
 // The yellow JINSB pill's text color; its background is systemYellow at 0.22.

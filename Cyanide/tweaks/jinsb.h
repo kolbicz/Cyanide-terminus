@@ -17,6 +17,9 @@ BOOL jinsb_is_script(NSString *script);
 // A repo.json with a "packages" list, as RepoTweaks' own list of tweaks.
 NSArray<NSDictionary *> *jinsb_tweaks_from_packages(NSArray *packages, NSString *repoURL);
 
+// A package as its own file's bytes, for one that is listed with its script.
+NSData *jinsb_package_data(NSDictionary *package);
+
 // A package file as a stored script, with "@param" lines for its settings.
 // `tweak` is its entry from the list above; nil for a file the user picked.
 NSString *jinsb_script_from_package(NSData *package, NSDictionary *tweak, NSString **error);

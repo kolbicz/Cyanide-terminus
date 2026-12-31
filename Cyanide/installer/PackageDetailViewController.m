@@ -354,7 +354,7 @@ typedef NS_ENUM(NSInteger, PackageDetailSection) {
     UIImageView *iconView = [[UIImageView alloc] init];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
     iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.image = CYIconBadgeImage(self.package.symbolName, CYSpectrumColor(self.package.name.hash), 60.0);
+    iconView.image = CYPackageIcon(self.package, CYSpectrumColor(self.package.name.hash), 60.0);
     [header addSubview:iconView];
 
     // Name

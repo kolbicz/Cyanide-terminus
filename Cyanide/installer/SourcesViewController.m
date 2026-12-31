@@ -99,6 +99,7 @@ static Package *sources_package_for_tweak(NSString *url, NSDictionary *tweak)
     if (tweakAuthor.length > 0) pkg.author = tweakAuthor;
     NSString *symbol = sources_string_or_empty(tweak[@"symbol"]);
     if (symbol.length > 0) pkg.symbolName = symbol;
+    pkg.repoIconPath = repotweaks_icon_path(tweak);
     NSString *unsupportedReason = sources_unsupported_reason(url, tweak);
     if (unsupportedReason.length > 0) {
         pkg.installDisabledReason = unsupportedReason;
@@ -217,10 +218,9 @@ static UIColor *category_color(NSString *cat)
     if (indexPath.row >= (NSInteger)tweaks.count) return cell;
     NSDictionary *tweak = tweaks[indexPath.row];
 
-    NSString *sym = sources_string_or_empty(tweak[@"symbol"]);
-    if (sym.length == 0) sym = @"shippingbox.and.arrow.down.fill";
+    Package *pkg = sources_package_for_tweak(self.repoURL, tweak);
     UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
-    config.image = CYIconBadgeImage(sym, CYSpectrumColor((NSUInteger)indexPath.row), 32.0);
+    config.image = CYPackageIcon(pkg, CYSpectrumColor((NSUInteger)indexPath.row), 32.0);
     config.imageProperties.reservedLayoutSize = CGSizeMake(32.0, 32.0);
     config.imageProperties.maximumSize = CGSizeMake(32.0, 32.0);
     config.imageToTextPadding = 12.0;
@@ -230,11 +230,10 @@ static UIColor *category_color(NSString *cat)
     NSString *desc = sources_string_or_empty(tweak[@"description"]);
     NSString *unsupportedReason = sources_unsupported_reason(self.repoURL, tweak);
     NSString *compatibility = CyanideLocalized(unsupportedReason.length ? unsupportedReason : repotweaks_compatibility_note(tweak));
-    Package *pkg = sources_package_for_tweak(self.repoURL, tweak);
     BOOL installed = pkg.isInstalled;
     BOOL disabledForInstall = unsupportedReason.length > 0 && !installed;
     if (disabledForInstall) {
-        config.image = CYIconBadgeImage(sym, UIColor.secondaryLabelColor, 32.0);
+        config.image = CYPackageIcon(pkg, UIColor.secondaryLabelColor, 32.0);
         config.textProperties.color = UIColor.secondaryLabelColor;
     }
     if (installed && unsupportedReason.length && desc.length) {
@@ -280,11 +279,13 @@ static UIColor *category_color(NSString *cat)
         pill.layer.masksToBounds = YES;
         cell.accessoryView = CYAccessoryWithJinsbPill(pkg.isJinsb, pill);
     } else if (unsupportedReason.length > 0) {
+        const BOOL disabled = sources_string_or_empty(tweak[@"app"]).length > 0;
+        UIColor *pillColor = disabled ? UIColor.systemRedColor : UIColor.systemOrangeColor;
         UILabel *pill = [[UILabel alloc] init];
-        pill.text = @"UNSUPPORTED";
+        pill.text = disabled ? @"DISABLED" : @"UNSUPPORTED";
         pill.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightHeavy];
-        pill.textColor = UIColor.systemOrangeColor;
-        pill.backgroundColor = [UIColor.systemOrangeColor colorWithAlphaComponent:0.15];
+        pill.textColor = pillColor;
+        pill.backgroundColor = [pillColor colorWithAlphaComponent:0.15];
         pill.textAlignment = NSTextAlignmentCenter;
         [pill sizeToFit];
         CGRect f = pill.frame;
@@ -689,7 +690,7 @@ static UIColor *category_color(NSString *cat)
     NSString *author = sources_string_or_empty(repo[@"author"]);
 
     UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
-    config.image = CYIconBadgeImage(@"tray.and.arrow.down.fill",
+    config.image = CYIconFromFile(repotweaks_icon_path(repo), 32.0) ?: CYIconBadgeImage(@"tray.and.arrow.down.fill",
                                     repotweaks_repo_is_jinsb(url) ? UIColor.systemYellowColor : UIColor.systemGreenColor, 32.0);
     config.imageProperties.reservedLayoutSize = CGSizeMake(32.0, 32.0);
     config.imageProperties.maximumSize = CGSizeMake(32.0, 32.0);

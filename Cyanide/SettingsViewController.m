@@ -10858,6 +10858,7 @@ void settings_register_defaults(void)
     settings_purge_legacy_access_auth();
     repotweaks_seed_default_repos();
     repotweaks_adopt_quickloader_tweak();
+    repotweaks_remove_app_tweaks();
     if (!cyanide_experimental_tweaks_available()) {
         BOOL changed = NO;
         NSArray<NSString *> *privateKeys = @[

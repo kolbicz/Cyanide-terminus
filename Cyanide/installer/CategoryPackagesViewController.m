@@ -177,7 +177,7 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
     BOOL disabledForInstall = pkg.isInstallDisabled && !installed;
     UIColor *mainColor = disabledForInstall ? UIColor.secondaryLabelColor : CYSpectrumColor((NSUInteger)indexPath.row);
     UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
-    config.image = CYIconBadgeImage(pkg.symbolName, mainColor, 32.0);
+    config.image = CYPackageIcon(pkg, mainColor, 32.0);
     config.imageProperties.reservedLayoutSize = CGSizeMake(32.0, 32.0);
     config.imageProperties.maximumSize = CGSizeMake(32.0, 32.0);
     config.imageToTextPadding = 12.0;
@@ -229,8 +229,9 @@ static NSString * const kCatPkgCellID = @"CatPkgCell";
         if (pkg.isInstalled)
             return [self pillWithText:@"INSTALLED" background:[UIColor colorWithRed:0.16 green:0.55 blue:0.32 alpha:0.18] textColor:UIColor.systemGreenColor];
         if (pkg.isInstallDisabled) {
-            NSString *label = [pkg.installDisabledReason containsString:@"Refresh"] ? @"REFRESH" : @"DISABLED";
-            return [self pillWithText:label background:[[UIColor systemOrangeColor] colorWithAlphaComponent:0.16] textColor:UIColor.systemOrangeColor];
+            BOOL refresh = [pkg.installDisabledReason containsString:@"Refresh"];
+            UIColor *color = refresh ? UIColor.systemOrangeColor : UIColor.systemRedColor;
+            return [self pillWithText:refresh ? @"REFRESH" : @"DISABLED" background:[color colorWithAlphaComponent:0.16] textColor:color];
         }
     }
     if (intent != PackageQueueIntentNone) {

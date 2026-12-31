@@ -352,11 +352,23 @@ static void testRepo(void)
     NSString *hash = [@"" stringByPaddingToLength:64 withString:@"ab" startingAtIndex:0];
     NSArray *tweaks = jinsb_tweaks_from_packages(@[ @{ @"id": @"a.b", @"name": @"A", @"version": @"1.0", @"only": @"bar", @"file": @"packages/a b.json", @"sha256": hash.uppercaseString },
         @{ @"id": @"c", @"name": @"C", @"file": @"c.json" }, @"junk", @{ @"id": @"d", @"name": @"D", @"file": @7, @"sha256": hash } ], @"https://example.com/x/repo.json");
-    CHECK(tweaks.count == 2 && [tweaks[0][@"scriptURL"] isEqualToString:@"https://example.com/x/packages/a%20b.json"] && [tweaks[0][@"sha256"] isEqualToString:hash], "packages: %s", [tweaks.firstObject[@"scriptURL"] UTF8String]);
+    CHECK(tweaks.count == 3 && [tweaks[0][@"scriptURL"] isEqualToString:@"https://example.com/x/packages/a%20b.json"] && [tweaks[0][@"sha256"] isEqualToString:hash], "packages: %s", [tweaks.firstObject[@"scriptURL"] UTF8String]);
     NSString *error = nil;
     CHECK(!jinsb_script_from_package([NSData dataWithBytes:"{}" length:2], tweaks[0], &error) && [error containsString:@"checksum"], "a changed package is refused: %s", error.UTF8String);
     CHECK(!jinsb_script_from_package([NSData dataWithBytes:"{}" length:2], nil, &error) && [error containsString:@"isn't a jinsb package"], "other JSON is refused");
     CHECK(!jinsb_wrong_device_reason(@"bar") && jinsb_wrong_device_reason(@"duo") && !jinsb_wrong_device_reason(@""), "device kinds");
+    // A source with the scripts inside, and one without checksums.
+    NSDictionary *inside = @{ @"id": @"in.side", @"name": @"Inside", @"version": @"1", @"script": @"log('hi')", @"prefs": @[ @{ @"key": @"k", @"title": @"K", @"kind": @"switch", @"default": @YES } ] };
+    NSArray *listed = @[ inside, @{ @"id": @"no.sum", @"name": @"N", @"version": @"1", @"file": @"n.json" }, @{ @"id": @"bad.sum", @"name": @"B", @"version": @"1", @"file": @"b.json", @"sha256": @"12" }, @{ @"id": @"nothing", @"name": @"X", @"version": @"1" },
+                         @{ @"id": @"an.app", @"name": @"A", @"version": @"1", @"file": @"a.json", @"app": @"com.example" } ];
+    gLog = [NSMutableString string]; NSArray *got = jinsb_tweaks_from_packages(listed, @"https://example.com/s/stable.json");
+    CHECK(([[got valueForKey:@"id"] isEqual:@[ @"in.side", @"no.sum", @"an.app" ]]) && [got[0][@"scriptURL"] hasPrefix:@"https://example.com/s/stable.json#"] && [got[1][@"scriptURL"] isEqual:@"https://example.com/s/n.json"] && [got[2][@"app"] isEqual:@"com.example"], "scripts inside the source: %s", [[got valueForKey:@"scriptURL"] componentsJoinedByString:@" "].UTF8String);
+    NSData *whole = [NSJSONSerialization dataWithJSONObject:@{ @"name": @"S", @"packages": listed } options:NSJSONWritingPrettyPrinted error:nil]; NSString *fromWhole = jinsb_script_from_package(whole, got[0], &error);
+    CHECK([fromWhole hasSuffix:@"log('hi')"] && [fromWhole containsString:@"@param: switch | k | K | true"] && [fromWhole isEqual:jinsb_script_from_package(jinsb_package_data(inside), got[0], NULL)], "the same from the whole source as from the list %s", error.UTF8String ?: "");
+    NSString *whyNot = nil; CHECK(!jinsb_script_from_package([NSJSONSerialization dataWithJSONObject:@{ @"id": @"an.app", @"app": @"com.example", @"script": @"1" } options:0 error:nil], nil, &whyNot) && [whyNot containsString:@"app tweaks"], "a file for an app is refused: %s", whyNot.UTF8String);
+    NSMutableDictionary *newer = [inside mutableCopy]; newer[@"script"] = @"log('new')"; NSArray *next = jinsb_tweaks_from_packages(@[ newer ], @"https://example.com/s/stable.json");
+    CHECK(![next[0][@"scriptURL"] isEqual:got[0][@"scriptURL"]] && !jinsb_script_from_package([NSJSONSerialization dataWithJSONObject:@{ @"packages": @[ newer ] } options:0 error:nil], got[0], &error) && [error containsString:@"checksum"], "changed since it was listed: %s", error.UTF8String);
+    CHECK(jinsb_script_from_package([NSJSONSerialization dataWithJSONObject:@{ @"id": @"no.sum", @"script": @"1" } options:0 error:nil], got[1], NULL) && !jinsb_script_from_package([NSJSONSerialization dataWithJSONObject:@{ @"id": @"other", @"script": @"1" } options:0 error:nil], got[1], NULL), "without a checksum the id still has to fit");
 }
 
 // A home screen's worth of views must not make it slow.

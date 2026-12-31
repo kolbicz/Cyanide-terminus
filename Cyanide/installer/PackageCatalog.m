@@ -90,6 +90,8 @@ static NSString *catalog_ios27_reason(Package *pkg)
                                                            repoScriptURL:scriptURL];
             NSString *symbol = catalog_string_or_empty(tweak[@"symbol"]);
             if (symbol.length > 0) pkg.symbolName = symbol;
+            pkg.repoIconPath = repotweaks_icon_path(tweak);
+            pkg.isAppTweak = catalog_string_or_empty(tweak[@"app"]).length > 0;
             NSString *tweakAuthor = catalog_string_or_empty(tweak[@"author"]);
             if (tweakAuthor.length > 0) pkg.author = tweakAuthor;
             NSString *rawScript = [d stringForKey:repotweaks_script_defaults_key(url, tweakID)];

@@ -4,6 +4,8 @@
 //
 
 #import "CYIconBadge.h"
+#import "Package.h"
+#import <ImageIO/ImageIO.h>
 
 UIImage *CYIconBadgeCached(NSString *style, NSString *sfSymbol, UIColor *color, CGFloat size,
                            UIImage * (NS_NOESCAPE ^render)(void))
@@ -75,6 +77,67 @@ UIImage *CYIconBadgeImage(NSString *sfSymbol, UIColor *color, CGFloat size)
         CGFloat y = (size - symSize.height) / 2.0;
         [sym drawInRect:CGRectMake(x, y, symSize.width, symSize.height)];
     }];
+    });
+}
+
+// The shape of an app's icon.
+static UIImage *CYIconSquare(CGFloat size, void (NS_NOESCAPE ^draw)(CGRect))
+{
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size)];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGRect box = CGRectMake(0, 0, size, size);
+        [[UIBezierPath bezierPathWithRoundedRect:box cornerRadius:size * 0.225] addClip];
+        draw(box);
+    }];
+}
+
+UIImage *CYIconFromFile(NSString *path, CGFloat size)
+{
+    if (!path) return nil;
+    static NSCache<NSString *, UIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
+    NSDate *saved = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileModificationDate;
+    CGFloat scale = UITraitCollection.currentTraitCollection.displayScale ?: 3.0;
+    NSString *key = [NSString stringWithFormat:@"%@|%f|%g|%g", path, saved.timeIntervalSince1970, size, scale];
+    UIImage *icon = [cache objectForKey:key];
+    if (icon) return icon;
+    // Scaled while it is read: whatever size it has, it never is in memory whole.
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    NSDictionary *options = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+                               (id)kCGImageSourceThumbnailMaxPixelSize: @(size * scale) };
+    CGImageRef small = source ? CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options) : NULL;
+    if (source) CFRelease(source);
+    if (!small) return nil;
+    UIImage *picture = [UIImage imageWithCGImage:small];
+    CGImageRelease(small);
+    icon = CYIconSquare(size, ^(CGRect box) {
+        CGFloat fill = MAX(size / picture.size.width, size / picture.size.height);
+        CGSize drawn = CGSizeMake(picture.size.width * fill, picture.size.height * fill);
+        [picture drawInRect:CGRectMake((size - drawn.width) / 2.0, (size - drawn.height) / 2.0, drawn.width, drawn.height)];
+    });
+    [cache setObject:icon forKey:key];
+    return icon;
+}
+
+UIImage *CYPackageIcon(Package *package, UIColor *color, CGFloat size)
+{
+    UIImage *icon = CYIconFromFile(package.repoIconPath, size);
+    if (icon) return icon;
+    const BOOL disabled = package.isInstallDisabled && !package.isInstalled;
+    if (disabled) color = UIColor.secondaryLabelColor;
+    if (!package.isJinsb) return CYIconBadgeImage(package.symbolName, color, size);
+    // Chosen by what the tweak is, so it keeps its color.
+    UIColor *own = disabled ? UIColor.systemGrayColor : CYSpectrumColor(package.identifier.hash);
+    return CYIconBadgeCached(@"wrench", @"wrench.fill", own, size, ^UIImage *{
+        return CYIconSquare(size, ^(CGRect box) {
+            [own setFill];
+            UIRectFill(box);
+            UIImage *wrench = [[UIImage systemImageNamed:@"wrench.fill" withConfiguration:
+                [UIImageSymbolConfiguration configurationWithPointSize:size * 0.5 weight:UIImageSymbolWeightSemibold]]
+                imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+            [wrench drawInRect:CGRectMake((size - wrench.size.width) / 2.0, (size - wrench.size.height) / 2.0, wrench.size.width, wrench.size.height)];
+        });
     });
 }
 

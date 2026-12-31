@@ -11,13 +11,15 @@
 #import "../ios27_availability.h"
 #import "../SettingsViewController.h"
 #import <CommonCrypto/CommonDigest.h>
+#import <ImageIO/ImageIO.h>
 #import <math.h>
 #import <pthread.h>
 
 extern uint64_t r_nsstr_retained(const char *str);
 
-static const NSUInteger kRepoTweaksMaxRepoBytes = 512 * 1024;
-static const NSUInteger kRepoTweaksMaxScriptBytes = 512 * 1024;
+static const NSUInteger kRepoTweaksMaxRepoBytes = 4 * 1024 * 1024;      // can have its scripts inside
+static const NSUInteger kRepoTweaksMaxScriptBytes = 1024 * 1024;
+static const NSUInteger kRepoTweaksMaxIconBytes = 2 * 1024 * 1024;
 static const NSUInteger kRepoTweaksMaxTweaksPerRepo = 256;
 static const NSUInteger kRepoTweaksMaxRepoScriptBytes = 16 * 1024 * 1024;
 static const long kRepoTweaksMaxConcurrentScripts = 4;
@@ -523,7 +525,54 @@ static void repotweaks_bounded_fetch(NSURLRequest *request, NSTimeInterval timeo
     [session finishTasksAndInvalidate];
 }
 
-static NSDictionary *repotweaks_sanitized_tweak(id raw, BOOL jinsb, NSString **errorMessage) {
+// ---- icons: "icon" is an address, "iconData" the picture itself in base64 ----
+static NSString *repotweaks_icon_file(NSString *icon) {
+    NSString *folder = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"SourceIcons"];
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    return [folder stringByAppendingPathComponent:repotweaks_storage_key(icon, @"icon")];
+}
+
+NSString *repotweaks_icon_path(NSDictionary *entry) {
+    NSString *icon = [entry isKindOfClass:NSDictionary.class] ? repotweaks_string_or_empty(entry[@"icon"]) : @"";
+    NSString *path = icon.length ? repotweaks_icon_file(icon) : nil;
+    return path && [NSFileManager.defaultManager fileExistsAtPath:path] ? path : nil;
+}
+
+static BOOL repotweaks_save_icon(NSString *icon, NSData *data) {
+    if (data.length == 0 || data.length > kRepoTweaksMaxIconBytes) return NO;
+    CGImageSourceRef picture = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    BOOL ok = picture && CGImageSourceGetCount(picture) > 0;
+    if (picture) CFRelease(picture);
+    return ok && [data writeToFile:repotweaks_icon_file(icon) atomically:YES];
+}
+
+// What is kept for an entry: an https address, or a name for data that is saved
+// at once. Empty without a usable icon.
+static NSString *repotweaks_icon_of(NSDictionary *entry, NSString *repoURL) {
+    NSString *inside = repotweaks_string_or_empty(entry[@"iconData"]);
+    if (inside.length && inside.length < 2 * kRepoTweaksMaxIconBytes) {
+        NSString *icon = [@"data:" stringByAppendingString:repotweaks_storage_key(inside, @"data")];
+        NSData *data = [[NSData alloc] initWithBase64EncodedString:inside options:NSDataBase64DecodingIgnoreUnknownCharacters];
+        if (repotweaks_save_icon(icon, data)) return icon;
+    }
+    NSString *address = repotweaks_string_or_empty(entry[@"icon"]);
+    NSString *url = address.length ? [NSURL URLWithString:address relativeToURL:[NSURL URLWithString:repoURL]].absoluteURL.absoluteString : nil;
+    return repotweaks_is_https_url(url) ? url : @"";
+}
+
+// Once a day is enough for the same address.
+static void repotweaks_load_icon(NSString *icon, dispatch_block_t done) {
+    NSDate *saved = [NSFileManager.defaultManager attributesOfItemAtPath:repotweaks_icon_file(icon) error:nil].fileModificationDate;
+    NSMutableURLRequest *request = [icon hasPrefix:@"data:"] || (saved && -saved.timeIntervalSinceNow < 86400) ? nil : repotweaks_uncached_request(icon, 10.0);
+    if (!request) { done(); return; }
+    repotweaks_bounded_fetch(request, 10.0, kRepoTweaksMaxIconBytes, ^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 200;
+        if (!error && status == 200) repotweaks_save_icon(icon, data);
+        done();
+    });
+}
+
+static NSDictionary *repotweaks_sanitized_tweak(id raw, NSString *repoURL, BOOL jinsb, NSString **errorMessage) {
     if (![raw isKindOfClass:NSDictionary.class]) {
         if (errorMessage) *errorMessage = @"Repo tweak entry is not an object.";
         return nil;
@@ -560,11 +609,13 @@ static NSDictionary *repotweaks_sanitized_tweak(id raw, BOOL jinsb, NSString **e
     if (compatibilityNote.length > 0) out[@"compatibilityNote"] = compatibilityNote;
     NSString *unsupportedMessage = repotweaks_string_or_empty(dict[@"unsupportedMessage"]);
     if (unsupportedMessage.length > 0) out[@"unsupportedMessage"] = unsupportedMessage;
+    out[@"icon"] = repotweaks_icon_of(dict, repoURL);
     // A checksum marks a jinsb package from here on, so another source's own
     // "sha256" is left out.
     if (jinsb) {
         out[@"sha256"] = dict[@"sha256"];
         out[@"only"] = repotweaks_string_or_empty(dict[@"only"]);
+        out[@"app"] = repotweaks_string_or_empty(dict[@"app"]);
     }
     return out;
 }
@@ -593,7 +644,7 @@ static NSDictionary *repotweaks_sanitized_repo(id raw, NSString *repoURL, NSStri
             continue;
         }
         NSString *entryError = nil;
-        NSDictionary *tweak = repotweaks_sanitized_tweak(rawTweak, jinsb, &entryError);
+        NSDictionary *tweak = repotweaks_sanitized_tweak(rawTweak, repoURL, jinsb, &entryError);
         if (tweak) {
             NSString *tweakID = tweak[@"id"];
             if ([seenIDs containsObject:tweakID]) {
@@ -618,6 +669,7 @@ static NSDictionary *repotweaks_sanitized_repo(id raw, NSString *repoURL, NSStri
     return @{
         @"repoName": repoName.length ? repoName : @"Repository",
         @"author": repotweaks_string_or_empty(dict[@"author"]),
+        @"icon": repotweaks_icon_of(dict, repoURL),
         @"tweaks": tweaks,
     };
 }
@@ -999,7 +1051,14 @@ static NSArray<NSString *> *repotweaks_running_jinsb(void) {
     return [jinsb_running() filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF != 'local'"]];
 }
 
+void repotweaks_remove_app_tweaks(void) {
+    NSDictionary *repos = repotweaks_saved_caches(NSUserDefaults.standardUserDefaults);
+    for (NSString *url in repos) for (NSDictionary *tweak in repos[url][@"tweaks"])
+        if (repotweaks_string_or_empty(tweak[@"app"]).length) repotweaks_uninstall_tweak(url, tweak[@"id"]);
+}
+
 bool repotweaks_apply_in_session(void) {
+    repotweaks_remove_app_tweaks();
     repotweaks_begin_apply_generation();
 
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
@@ -1107,7 +1166,7 @@ bool repotweaks_apply_in_session(void) {
 // URL (back) into RepoTweaksURLs, and drops its result if the source was
 // removed while the fetch was in flight.
 static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweakId, NSString *scriptURL,
-                                              NSUInteger maxBytes, uint64_t fetchGeneration,
+                                              NSData *listed, NSUInteger maxBytes, uint64_t fetchGeneration,
                                               void (^completion)(BOOL success, NSUInteger bytes));
 
 
@@ -1285,6 +1344,16 @@ BOOL repotweaks_last_refresh_failed(NSString *repoURL) {
     return repoURL && [repotweaks_failed_urls() containsObject:repoURL];
 }
 
+// A jinsb package that is listed with its script, as its own file would be. Or nil.
+static NSData *repotweaks_listed_package(NSDictionary *repo, NSString *tweakID) {
+    if (repo[@"tweaks"]) return nil;
+    for (NSDictionary *package in repo[@"packages"]) {
+        if (![package isKindOfClass:NSDictionary.class] || ![package[@"id"] isEqual:tweakID]) continue;
+        return repotweaks_string_or_empty(package[@"script"]).length ? jinsb_package_data(package) : nil;
+    }
+    return nil;
+}
+
 static BOOL repotweaks_lists_jinsb(NSDictionary *repo) {
     NSArray *tweaks = [repo isKindOfClass:NSDictionary.class] && [repo[@"tweaks"] isKindOfClass:NSArray.class] ? repo[@"tweaks"] : nil;
     NSDictionary *tweak = tweaks.firstObject;
@@ -1451,7 +1520,11 @@ static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing, void (^c
             // shared with the launcher thread under the group's lock.
             __block NSUInteger budget = kRepoTweaksMaxRepoScriptBytes;
             dispatch_semaphore_t slots = dispatch_semaphore_create(kRepoTweaksMaxConcurrentScripts);
-            for (NSUInteger i = 0; i < tweaks.count; i++) dispatch_group_enter(group);
+            // A missing icon is no failure.
+            NSMutableSet<NSString *> *icons = [NSMutableSet setWithObject:sanitized[@"icon"]];
+            for (NSDictionary *tweak in tweaks) [icons addObject:tweak[@"icon"]];
+            [icons removeObject:@""];
+            for (NSUInteger i = 0; i < tweaks.count + icons.count; i++) dispatch_group_enter(group);
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                 for (NSDictionary *tweak in tweaks) {
                     dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
@@ -1465,13 +1538,20 @@ static void repotweaks_fetch_repo(NSString *repoURL, BOOL addIfMissing, void (^c
                         dispatch_group_leave(group);
                         continue;
                     }
-                    repotweaks_download_script_capped(repoURL, tweak[@"id"], tweak[@"scriptURL"],
+                    repotweaks_download_script_capped(repoURL, tweak[@"id"], tweak[@"scriptURL"], repotweaks_listed_package(json, tweak[@"id"]),
                                                       MIN(kRepoTweaksMaxScriptBytes, remaining), fetchGeneration,
                                                       ^(BOOL success, NSUInteger bytes) {
                         @synchronized (group) {
                             if (!success) scriptsOK = NO;
                             budget = bytes >= budget ? 0 : budget - bytes;
                         }
+                        dispatch_semaphore_signal(slots);
+                        dispatch_group_leave(group);
+                    });
+                }
+                for (NSString *icon in icons) {
+                    dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
+                    repotweaks_load_icon(icon, ^{
                         dispatch_semaphore_signal(slots);
                         dispatch_group_leave(group);
                     });
@@ -1514,7 +1594,9 @@ void repotweaks_add_repo(NSString *repoURL, void (^confirmJinsb)(NSString *repoN
 }
 
 void repotweaks_download_script(NSString *repoURL, NSString *tweakId, NSString *scriptURL, void (^completion)(BOOL success)) {
-    repotweaks_download_script_capped(repoURL, tweakId, scriptURL, kRepoTweaksMaxScriptBytes, 0, ^(BOOL success, NSUInteger bytes) {
+    // A package without a file of its own comes with its whole source.
+    NSUInteger most = [scriptURL containsString:@"#"] ? kRepoTweaksMaxRepoBytes : kRepoTweaksMaxScriptBytes;
+    repotweaks_download_script_capped(repoURL, tweakId, scriptURL, nil, most, 0, ^(BOOL success, NSUInteger bytes) {
         if (completion) completion(success);
     });
 }
@@ -1542,7 +1624,7 @@ static BOOL repotweaks_script_download_is_current(NSUserDefaults *d, NSString *r
 
 // Completion runs on main; bytes is the stored script's size (0 on failure).
 static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweakId, NSString *scriptURL,
-                                              NSUInteger maxBytes, uint64_t fetchGeneration,
+                                              NSData *listed, NSUInteger maxBytes, uint64_t fetchGeneration,
                                               void (^completion)(BOOL success, NSUInteger bytes)) {
     void (^finish)(BOOL) = ^(BOOL success) {
         if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(success, 0); });
@@ -1557,16 +1639,10 @@ static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweak
         return;
     }
 
-    NSMutableURLRequest *request = repotweaks_uncached_request(scriptURL, 20.0);
-    if (!request) {
-        finish(NO);
-        return;
-    }
     // Set for a jinsb package: a JSON file with the script inside.
     NSDictionary *package = repotweaks_cached_tweak(NSUserDefaults.standardUserDefaults, repoURL, tweakId);
     if (!package[@"sha256"]) package = nil;
-
-    repotweaks_bounded_fetch(request, 20.0, maxBytes, ^(NSData *data, NSURLResponse *response, NSError *error) {
+    void (^use)(NSData *, NSURLResponse *, NSError *) = ^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || !data) {
             finish(NO);
             return;
@@ -1617,7 +1693,17 @@ static void repotweaks_download_script_capped(NSString *repoURL, NSString *tweak
             [d synchronize];
             if (completion) completion(YES, stored);
         });
-    });
+    };
+    if (listed) {
+        use(listed, nil, nil);
+        return;
+    }
+    NSMutableURLRequest *request = repotweaks_uncached_request(scriptURL, 20.0);
+    if (!request) {
+        finish(NO);
+        return;
+    }
+    repotweaks_bounded_fetch(request, 20.0, maxBytes, use);
 }
 
 BOOL repotweaks_download_script_sync(NSString *repoURL,
@@ -1791,6 +1877,7 @@ BOOL repotweaks_repo_is_jinsb(NSString *repoURL)
 NSString *repotweaks_unsupported_reason(NSDictionary *tweak)
 {
     if (![tweak isKindOfClass:NSDictionary.class]) return nil;
+    if (repotweaks_string_or_empty(tweak[@"app"]).length) return @"App tweaks are currently not supported";
     NSString *wrongDevice = jinsb_wrong_device_reason(tweak[@"only"]);
     if (wrongDevice) return wrongDevice;
     NSString *current = repotweaks_current_ios_version_string();

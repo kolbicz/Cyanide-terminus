@@ -1094,19 +1094,33 @@ NSString *jinsb_wrong_device_reason(NSString *only)
     return nil;
 }
 
+// The same bytes for the same package, whatever the order in its source.
+NSData *jinsb_package_data(NSDictionary *package)
+{
+    return [NSJSONSerialization dataWithJSONObject:package options:NSJSONWritingSortedKeys error:nil];
+}
+
 NSArray<NSDictionary *> *jinsb_tweaks_from_packages(NSArray *packages, NSString *repoURL)
 {
     NSMutableArray *tweaks = [NSMutableArray array];
     for (NSDictionary *package in packages) {
         if (![package isKindOfClass:NSDictionary.class]) continue;
-        NSString *file = jinsb_text(package[@"file"]), *hash = jinsb_text(package[@"sha256"]).lowercaseString;
-        NSString *url = file.length ? [NSURL URLWithString:file relativeToURL:[NSURL URLWithString:repoURL]].absoluteURL.absoluteString : nil;
-        if (!url || hash.length != 64) {
-            log_user("[RepoTweaks] Skipping %s: its package has no file or checksum.\n", jinsb_text(package[@"id"]).UTF8String);
+        // The script is in the package's own file, or right here in the list.
+        NSString *file = jinsb_text(package[@"file"]), *hash = jinsb_text(package[@"sha256"]).lowercaseString, *url = nil;
+        if (jinsb_text(package[@"script"]).length) {
+            hash = jinsb_sha256(jinsb_package_data(package));
+            NSURLComponents *here = [NSURLComponents componentsWithString:repoURL];
+            here.fragment = [hash substringToIndex:12];      // another address whenever it changes
+            url = here.string;
+        } else if (file.length) {
+            url = [NSURL URLWithString:file relativeToURL:[NSURL URLWithString:repoURL]].absoluteURL.absoluteString;
+        }
+        if (!url || (hash.length && hash.length != 64)) {
+            log_user("[RepoTweaks] Skipping %s: its package has no script, no file or a bad checksum.\n", jinsb_text(package[@"id"]).UTF8String);
             continue;
         }
         NSMutableDictionary *tweak = [@{ @"scriptURL": url, @"sha256": hash } mutableCopy];
-        for (NSString *key in @[ @"id", @"name", @"version", @"author", @"description", @"only" ]) tweak[key] = jinsb_text(package[key]);
+        for (NSString *key in @[ @"id", @"name", @"version", @"author", @"description", @"only", @"app", @"icon", @"iconData" ]) tweak[key] = jinsb_text(package[key]);
         [tweaks addObject:tweak];
     }
     return tweaks;
@@ -1115,10 +1129,20 @@ NSArray<NSDictionary *> *jinsb_tweaks_from_packages(NSArray *packages, NSString 
 NSString *jinsb_script_from_package(NSData *data, NSDictionary *tweak, NSString *__autoreleasing *error)
 {
     NSString *(^refuse)(NSString *) = ^NSString *(NSString *why) { if (error) *error = why; return nil; };
-    if (tweak && ![jinsb_sha256(data) isEqualToString:tweak[@"sha256"]]) return refuse(@"its checksum doesn't match the source's.");
     NSDictionary *package = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (tweak && [package isKindOfClass:NSDictionary.class] && [package[@"packages"] isKindOfClass:NSArray.class]) {
+        // The whole source, for a package that has its script there.
+        NSUInteger at = [package[@"packages"] indexOfObjectPassingTest:^BOOL(id p, NSUInteger i, BOOL *stop) {
+            return [p isKindOfClass:NSDictionary.class] && [jinsb_text(p[@"id"]) isEqualToString:tweak[@"id"]];
+        }];
+        package = at == NSNotFound ? nil : package[@"packages"][at];
+        data = package ? jinsb_package_data(package) : data;
+    }
+    // A source may do without checksums.
+    if ([tweak[@"sha256"] length] && ![jinsb_sha256(data) isEqualToString:tweak[@"sha256"]]) return refuse(@"its checksum doesn't match the source's.");
     if (![package isKindOfClass:NSDictionary.class] || ![package[@"script"] isKindOfClass:NSString.class] || ![package[@"script"] length])
         return refuse(@"it isn't a jinsb package.");
+    if (!tweak && jinsb_text(package[@"app"]).length) return refuse(@"app tweaks are currently not supported.");
     if (tweak && ![jinsb_text(package[@"id"]) isEqualToString:tweak[@"id"]]) return refuse(@"it is another package.");
 
     // In a "@param" line "|" and line ends have a meaning.

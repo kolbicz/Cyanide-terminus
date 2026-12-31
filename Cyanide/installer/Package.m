@@ -100,7 +100,7 @@ static BOOL PackageRepoScriptRequiresNativeBridge(NSString *rawScript)
                                  version:version.length ? version : @"1.0"
                                   author:author.length ? author : source
                                 category:@"JavaScript Tweaks"
-                              symbolName:@"shippingbox.and.arrow.down.fill"
+                              symbolName:@"shippingbox.fill"
                                     kind:PackageInstallKindRepoTweak
                               enabledKey:nil
                                    isNew:NO])) {

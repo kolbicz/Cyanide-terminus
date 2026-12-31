@@ -60,6 +60,9 @@ BOOL repotweaks_tweak_is_installed(NSString *repoURL, NSString *tweakId);
 BOOL repotweaks_tweak_has_changed_script(NSString *repoURL, NSString *tweakId);
 // Once: QuickLoader had the one installed tweak before.
 void repotweaks_adopt_quickloader_tweak(void);
+// Tweaks for apps, installed with a version that didn't refuse them: they would
+// run in SpringBoard.
+void repotweaks_remove_app_tweaks(void);
 // The built-in tweak's enabled key for a repo package backed by one, or nil.
 // Non-nil only for a reserved built-in id listed by the built-in source.
 NSString *repotweaks_native_enabled_key(NSString *repoURL, NSString *tweakId);
@@ -88,6 +91,9 @@ NSTimeInterval repotweaks_seen_timestamp(NSString *repoURL, NSString *tweakId);
 NSComparisonResult repotweaks_compare_versions(NSString *a, NSString *b);
 NSString *repotweaks_compatibility_note(NSDictionary *tweak);
 NSString *repotweaks_unsupported_reason(NSDictionary *tweak);
+// The file with a source's or tweak's icon ("icon" in the cached entry), or nil
+// without one. They are loaded with their source.
+NSString *repotweaks_icon_path(NSDictionary *entry);
 // A source of jinsb packages; all of its tweaks are jinsb ones.
 BOOL repotweaks_repo_is_jinsb(NSString *repoURL);
 
