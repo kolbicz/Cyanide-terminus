@@ -112,7 +112,10 @@ static uint8_t *simPtr(uint64_t addr) {
 
 static long gResolveReads = 0;
 static long gCrossPageReads = 0;
+static long gCrossAllocReads = 0;
+static uint64_t gBuiltTask;
 static int gForbidPageCross = 0;
+static int gForbidTaskAllocCross = 0;
 int krw_kreadbuf(uint64_t kaddr, void *output, size_t size) {
     ++gResolveReads;
     if (size == 0) return KRWStatusOK;
@@ -121,6 +124,16 @@ int krw_kreadbuf(uint64_t kaddr, void *output, size_t size) {
         if (((size_t)kaddr & (page - 1)) + size > page) {
             ++gCrossPageReads;
             fprintf(stderr, "cross-page read: addr=%#llx size=%zu\n",
+                    (unsigned long long)kaddr, size);
+            return 1;
+        }
+    }
+    if (gForbidTaskAllocCross && gBuiltTask) {
+        uint64_t end = gBuiltTask + 0x6d8;
+        if (kaddr >= gBuiltTask && kaddr < end &&
+            kaddr + size > end) {
+            ++gCrossAllocReads;
+            fprintf(stderr, "cross-allocation read: addr=%#llx size=%zu\n",
                     (unsigned long long)kaddr, size);
             return 1;
         }
@@ -343,6 +356,7 @@ static void build_kernel(int selfIndex, uint64_t t_tro, uint32_t userStateOff,
     memcpy(simPtr(selfProc + 0x56d), "DynTest", 8);
 
     uint64_t selfTask = selfProc + gSelfTaskOffset;
+    gBuiltTask = selfTask;
     uint64_t th = selfProc + 0x4000ULL;
     w64(selfTask + 0x50, th);
     w64(th + t_tro - 8, selfTask + 0x50);
@@ -512,6 +526,7 @@ int main(int argc, char **argv) {
         // scan at +0x480 crossed that boundary with the task pointer's MTE tag.
         gSelfTaskOffset = 0x3900;
         gForbidPageCross = 1;
+        gForbidTaskAllocCross = 1;
         gKernelUsesMTE = true;
     }
 
@@ -590,6 +605,8 @@ int main(int argc, char **argv) {
     if (!ok) printf("resolve error: %s\n", err.UTF8String ?: "?");
     failures += check(gCrossPageReads == 0,
                       "task reads stay inside one MTE page");
+    failures += check(gCrossAllocReads == 0,
+                      "task reads stay inside the task allocation");
     int badKstack = strcmp(mode, "bad_kstack") == 0;
     failures += check(ok != badKstack, badKstack ? "ambiguous kstack must fail resolve" : "RCDemoResolveTarget base layout should succeed");
     const KRWDuoRemoteCallOffsets *e = KRWDuoRemoteCallOffsetsEffective();
