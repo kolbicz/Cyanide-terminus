@@ -509,6 +509,12 @@ int main(int argc, char **argv) {
         gBuild = "24B115";
         if (strcmp(mode, "listed-noframes") == 0) gNoKstackFrames = 1;
     }
+    if (strcmp(mode, "listed-a20") == 0 || strcmp(mode, "listed-a20-24b119") == 0) {
+        gMachine = "iPhone19,2";
+        gBuild = strcmp(mode, "listed-a20") == 0 ? "24B156" : "24B119";
+        gKernelUsesMTE = true;
+        gForbidTaskAllocCross = 1;
+    }
 
     if (strcmp(mode, "file_alt") == 0) {
         gOffPfd = 0xd8; gOffFlag = 0x45c; gOffTextvp = 0x538; gOffLabel = 0x80;
@@ -531,6 +537,24 @@ int main(int argc, char **argv) {
     }
 
     build_kernel(selfIndex, t_tro, userStateOff, ctrlPort, ropOff, badAP, dupU);
+    if (strcmp(mode, "listed-a20") == 0 || strcmp(mode, "listed-a20-24b119") == 0) {
+        failures += check(KRWDuoRemoteCallOffsetsForCurrentTarget() != NULL,
+                          "A20 static RemoteCall row present");
+        failures += check(KRWDuoRemoteCallOffsetsForCurrentTarget() &&
+                          KRWDuoRemoteCallOffsetsForCurrentTarget()->task_shared_region_slide == 0x640,
+                          "A20 static task_shared_region_slide is the proven 0x640");
+        NSString *errA20 = nil;
+        BOOL okA20 = RCDemoResolveTarget(&errA20);
+        if (!okA20) printf("A20 resolve error: %s\n", errA20.UTF8String ?: "?");
+        failures += check(okA20, "A20 MTE RCDemoResolveTarget succeeds");
+        const KRWDuoRemoteCallOffsets *efA20 = KRWDuoRemoteCallOffsetsEffective();
+        failures += check(efA20 && efA20->task_shared_region_slide == 0x640,
+                          "A20 Effective uses 0x640 (#460)");
+        failures += check(gCrossAllocReads == 0,
+                          "A20 resolve never reads outside the MTE task allocation");
+        printf("%s: A20 static slide checks passed (cross_alloc=%ld)\n", mode, gCrossAllocReads);
+        return failures ? 1 : 0;
+    }
     if (strcmp(mode, "slide_618") == 0 || strcmp(mode, "slide_6a0") == 0 ||
         strcmp(mode, "slide_494") == 0) {
         // Move the live slide outside the old window or to a lower real value.
@@ -697,6 +721,10 @@ class DynamicTweaksTests(unittest.TestCase):
         for geometry in ([], ["m1"], ["39"]):
             self.run_scenario("sparse_kstack", geometry)
             self.run_scenario("weak_kstack", geometry)
+
+    def test_a20_static_slide_offset_regression_460(self):
+        self.run_scenario("listed-a20")
+        self.run_scenario("listed-a20-24b119")
 
     def test_listed_and_force_live_offsets_and_report(self):
         self.run_scenario("listed")

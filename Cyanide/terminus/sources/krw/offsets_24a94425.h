@@ -3498,6 +3498,14 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
         return &offsets;
     }
     /* KRWDuoRemoteCallTarget24B119A20 — exact 24B119 globals; layout reference 24A446; unverified. */
+    /* KRWDuoRemoteCallTarget24B119A20 / 24B156A20 — exact 24B119/24B156 globals.
+     * Both builds run a byte-identical com.apple.kernel (UUID
+     * A0C8555D-C0C2-3341-97E8-01ED41ADE7A2). task_shared_region_slide is 0x640,
+     * proved from task.c's -1 initialization and the shared-cache slide reader
+     * (ldr w?, [task, #0x640]; cmn w?, #1, base at +0x648). The previous 0x724
+     * was a low-confidence rcfinder draft match against a vm_pageout global
+     * sysctl and sits past the task allocation (#460).
+     * Other layout fields inherit 24A94425 and are unverified on hardware. */
     if (target == KRWDuoRemoteCallTarget24B119A20) {
         static dispatch_once_t once;
         static KRWDuoRemoteCallOffsets offsets;
@@ -3506,11 +3514,12 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             offsets.allproc = UINT64_C(0xfffffe000b820940);
             offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b8d7a28);
             offsets.platform_task_policy = UINT64_C(0xfffffe0007ef0d88);
-            offsets.task_shared_region_slide = 0x724;
+            offsets.task_shared_region_slide = 0x640;
         });
         return &offsets;
     }
-    /* KRWDuoRemoteCallTarget24B156A20 — exact 24B156 globals; layout reference 24A446; unverified. */
+    /* KRWDuoRemoteCallTarget24B156A20 — exact 24B156 globals; task_shared_region_slide
+     * verified offline at 0x640 (see 24B119A20 above); other layout inherited. */
     if (target == KRWDuoRemoteCallTarget24B156A20) {
         static dispatch_once_t once;
         static KRWDuoRemoteCallOffsets offsets;
@@ -3519,7 +3528,7 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
             offsets.allproc = UINT64_C(0xfffffe000b820940);
             offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b8d7a28);
             offsets.platform_task_policy = UINT64_C(0xfffffe0007ef0d88);
-            offsets.task_shared_region_slide = 0x724;
+            offsets.task_shared_region_slide = 0x640;
         });
         return &offsets;
     }
