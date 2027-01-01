@@ -168,7 +168,10 @@ int main(void) {
     CHECK(plan_ok("iPad13,17", 4, 11, 1, &t) == 1 && t.kernelUsesMTE == NO);
     CHECK(plan_ok("iPad16,1", 7, 16, 1, &t) == 1 && t.kernelUsesMTE == NO);
     CHECK(plan_ok("iPhone17,3", 9, 16, 1, &t) == 1 && t.kernelUsesMTE == NO);
-    CHECK(plan_ok("iPad14,5", 5, 11, 1, &t) == 1 && t.kernelUsesMTE == YES);
+    // M2 iPad Pro family (iPad14,3-14,6) is wide-VA but NOT MTE: PAC/sign bits
+    // in the top byte must be canonicalized like the M1 iPads (#107).
+    CHECK(plan_ok("iPad14,5", 5, 11, 1, &t) == 1 && t.kernelUsesMTE == NO);
+    CHECK(plan_ok("iPad14,4", 5, 11, 0, &t) == 1 && t.kernelUsesMTE == NO);
     CHECK(plan_ok("iPhone18,3", 10, 16, 1, &t) == 1 && t.kernelUsesMTE == YES);
     CHECK(plan_ok("iPad17,1", 9, 16, 1, &t) == 1 && t.kernelUsesMTE == YES);
 

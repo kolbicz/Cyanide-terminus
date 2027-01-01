@@ -87,21 +87,18 @@ static BOOL KRWIsIPadAir5M1(void) {
 
 /* Matches device_has_mte() in Cyanide/kexploit/offsets.m. Kept local via
  * sysctlbyname so target.m stays self-contained and sysctl-mockable in host
- * tests. M1 iPads and other non-MTE 42-bit kernels must not set kernelUsesMTE:
- * bits 59:56 are PAC/sign bits on them, and re-merging them into a canonical
- * 0xfffffe... pointer builds a non-canonical 0xfXfffe... address that faults
- * socket preflight (Revealer-team/Terminus PR #65, verified on iPad13,4). */
+ * tests. Non-MTE 42-bit iPads (M1 including iPad13,4/13,17 and the M2 iPad Pro
+ * family iPad14,3-14,6) must not set kernelUsesMTE: bits 59:56 are PAC/sign
+ * bits on them, and re-merging them into a canonical 0xfffffe... pointer
+ * builds a non-canonical 0xfXfffe... address that faults socket preflight and
+ * host_statistics64 memcpy (PR #65 on iPad13,4; #107 / M2 iPad Pro panics). */
 static BOOL KRWTargetHardwareMTE(void) {
     char machine[64] = {0};
     size_t sz = sizeof(machine);
     if (sysctlbyname("hw.machine", machine, &sz, NULL, 0) != 0) return NO;
     if (strncmp(machine, "iPhone", 6) == 0) return atoi(machine + 6) >= 18;
     if (strncmp(machine, "iPad", 4) == 0) {
-        if (atoi(machine + 4) >= 17) return YES;
-        return strcmp(machine, "iPad14,3") == 0 ||
-               strcmp(machine, "iPad14,4") == 0 ||
-               strcmp(machine, "iPad14,5") == 0 ||
-               strcmp(machine, "iPad14,6") == 0;
+        return atoi(machine + 4) >= 17;
     }
     return NO;
 }

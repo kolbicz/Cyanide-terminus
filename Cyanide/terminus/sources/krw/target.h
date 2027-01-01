@@ -24,9 +24,9 @@ typedef struct {
     BOOL socketCompatible;
     // Some confirmed carriers return a live program after their mapped store.
     BOOL acceptsCompletedLoad;
-    // True only on device_has_mte() hardware (iPhone18+, iPad17+, M2 iPad Pro
-    // iPad14,3-14,6). Non-MTE 42-bit kernels (all M1 iPads) carry PAC/sign bits
-    // in their top byte and must use plain canonical pointers.
+    // True only on device_has_mte() hardware (iPhone18+, iPad17+). Non-MTE
+    // 42-bit kernels (M1 iPads and the M2 iPad Pro family iPad14,3-14,6) carry
+    // PAC/sign bits in their top byte and must use plain canonical pointers.
     BOOL kernelUsesMTE;
     // Native and generic read models have different PlanarMap graph shapes.
     KRWReadCarrierKind readCarrierKind;

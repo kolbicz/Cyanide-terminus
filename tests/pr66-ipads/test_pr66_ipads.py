@@ -242,7 +242,8 @@ def compile_and_run():
 
         (tmp / "mte.c").write_text(MTE_HARNESS)
         subprocess.run(["clang", "-w", tmp / "mte.c", "-o", tmp / "mte"], check=True)
-        for machine, expected in (("iPad14,5", 1), ("iPad14,6", 1),
+        for machine, expected in (("iPad14,3", 0), ("iPad14,4", 0),
+                                  ("iPad14,5", 0), ("iPad14,6", 0),
                                   ("iPad13,17", 0), ("iPad16,1", 0),
                                   ("iPad17,1", 1), ("iPhone18,3", 1),
                                   ("iPhone17,3", 0)):
@@ -255,7 +256,8 @@ def main():
     check_profiles()
     offsets = (CY / "kexploit/offsets.m").read_text()
     assert "CPUFAMILY_ARM_HIDRA" in offsets
-    assert 'strcmp(machine, "iPad14,5") == 0' in body(
+    # The M2 iPad Pro family is not MTE (PAC bits would form 0xfXfffe pointers).
+    assert 'strcmp(machine, "iPad14,5") == 0' not in body(
         offsets, "bool device_has_mte(void) {")
     compile_and_run()
     print("PR #66 iPads ok")
