@@ -181,7 +181,7 @@ CarPlaySiriResult carplaysiri_apply(void)
             return CarPlaySiriNotConnected;
         }
         NSString *duoError = nil;
-        void (^duoLogger)(NSString *) = log_verbose_enabled()
+        void (^duoLogger)(NSString *) = remote_call_verbose_enabled()
             ? ^(NSString *line) { if (line.length) log_user("%s\n", line.UTF8String); }
             : nil;
         if (!TerminusDuoGeneralSessionStartForProcessWithLogger(@(kCPSProcess),

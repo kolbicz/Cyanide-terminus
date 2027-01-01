@@ -88,6 +88,10 @@ uint64_t remote_call_last_init_trap_ms(void);
 // Off by default; the per-call guard-acquire/release and RC_DEBUG lines only
 // print when this is on (they flood the log after a tweak apply otherwise).
 void remote_call_set_verbose(bool on);
+// True when that same Settings "Verbose logging" switch is on. Session and
+// RemoteCall callers must use this, not log_verbose_enabled(), which is the
+// always-on low-level log sink flag.
+bool remote_call_verbose_enabled(void);
 int init_remote_call_with_first_exception_timeout(const char* process, bool useMigFilterBypass, int firstExceptionTimeoutMS);
 int init_remote_call_original_thread_only_with_first_exception_timeout(const char* process, bool useMigFilterBypass, int firstExceptionTimeoutMS);
 uint64_t do_remote_call_stable(int timeout, const char *name, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3, uint64_t x4, uint64_t x5, uint64_t x6, uint64_t x7);

@@ -1435,6 +1435,11 @@ static bool remote_call_verbose_logging(void)
     return env && env[0] && strcmp(env, "0") != 0;
 }
 
+bool remote_call_verbose_enabled(void)
+{
+    return remote_call_verbose_logging();
+}
+
 #define RC_DEBUG(...) do { if (remote_call_verbose_logging()) printf(__VA_ARGS__); } while (0)
 
 static bool remote_call_should_log_result(const char *name, bool stable)

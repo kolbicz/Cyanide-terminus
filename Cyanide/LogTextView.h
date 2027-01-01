@@ -27,6 +27,9 @@ void log_init(void);
 void log_write(const char *msg);
 void log_write_raw_no_timestamp(const char *msg);
 void log_set_verbose(BOOL enabled);
+// Low-level log-sink enable, forced on at app launch. This is not the Settings
+// "Verbose logging" switch; RemoteCall and session callers use
+// remote_call_verbose_enabled() from RemoteCall.h.
 BOOL log_verbose_enabled(void);
 void log_user(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

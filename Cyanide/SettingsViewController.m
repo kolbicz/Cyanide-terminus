@@ -4026,8 +4026,7 @@ static BOOL settings_ensure_springboard_remote_call_locked(void)
         // here its RC DUO lines only go to stderr and never reach live.log. Wire
         // the Verbose logging toggle to the session logger so channel-opening
         // diagnostics are visible in the shareable log.
-        const bool verboseDuo = [[NSUserDefaults standardUserDefaults]
-                                 boolForKey:kSettingsVerboseLoggingEnabled];
+        const bool verboseDuo = remote_call_verbose_enabled();
         BOOL started = NO;
         __sync_lock_test_and_set(&g_springboard_session_opening, 1);
         settings_watch_session_opening(g_springboard_session_seen != 0);
