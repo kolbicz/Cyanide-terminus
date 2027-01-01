@@ -8,6 +8,7 @@
 #import "../SettingsViewController.h"
 #import "../ios27_availability.h"
 #import "../tweaks/RepoTweaks.h"
+#import "../tweaks/camera_control_flashlight.h"
 #import "../tweaks/experimental_tweaks.h"
 
 @interface Package ()
@@ -133,6 +134,8 @@ static const NSInteger kSecSnowBoardLite    = SectionSnowBoardLite;
 static const NSInteger kSecLiveWP           = SectionLiveWP;
 static const NSInteger kSecLocationSim      = SectionLocationSim;
 static const NSInteger kSecAppSwitcherGrid  = SectionAppSwitcherGrid;
+static const NSInteger kSecFaceIDAutoHome   = SectionFaceIDAutoHome;
+static const NSInteger kSecCameraControlFlashlight = SectionCameraControlFlashlight;
 static const NSInteger kSecFastLockXLite    = SectionFastLockXLite;
 static const NSInteger kSecQuickLoader      = SectionQuickLoader;
 static const NSInteger kSecRepoTweaks       = SectionRepoTweaks;
@@ -356,6 +359,37 @@ static const NSInteger kSecFoldFX           = SectionFoldFX;
                                           isNew:NO];
         appSwitcherGrid.settingsSection = kSecAppSwitcherGrid;
         appSwitcherGrid.unstableWarning = @"Beta: patches SpringBoard runtime methods in memory. Respring restores stock, but unsupported builds may glitch the app switcher or crash SpringBoard. Re-run after any respring.";
+
+        Package *faceIDAutoHome = [[Package alloc] initWithIdentifier:@"com.darksword.faceid-autohome"
+                                           name:@"Face ID Auto-Home"
+                               shortDescription:@"A matching Face ID opens the Home Screen"
+                                longDescription:@"Native, timer-free Face ID unlock. One SpringBoard runtime method patch lets a matching Face ID complete the unlock and open the Home Screen, through SpringBoard's normal unlock flow.\n\nNothing polls, retries or keeps running. The patch lives in memory until SpringBoard exits or the device resprings. It does not write system files.\n\nOff by default. Enable it here or in its settings page, then apply the tweaks; it arms again after each reboot or respring. You can turn it off or restore stock unlock behavior from its page. Do not combine it with another Face ID unlock helper, including FastLockX Lite.\n\nContributed by alnandr."
+                                        version:@"1.0"
+                                         author:@"alnandr"
+                                       category:@"SpringBoard"
+                                     symbolName:@"lock.open.fill"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsFaceIDAutoHomeEnabled
+                                          isNew:YES];
+        faceIDAutoHome.settingsSection = kSecFaceIDAutoHome;
+        faceIDAutoHome.unstableWarning = @"Beta: patches one SpringBoard method in memory. Respring restores stock behavior. If an iOS update changes Face ID unlock, the patch may do nothing.";
+
+        Package *cameraControlFlashlight = [[Package alloc] initWithIdentifier:@"com.elixss.camera-control-flashlight"
+                                           name:@"Camera Control Flashlight"
+                               shortDescription:@"Single press flashlight; double click still opens your app"
+                                longDescription:@"Links Camera Control to SpringBoard's native flashlight toggle for this boot. A single press switches the flashlight on or off, including on the Lock Screen. If iOS is set to Double Click, Cyanide waits for the second click; the double click launches the app selected in iOS Settings and leaves the flashlight unchanged. No system file is changed.\n\nUse one Camera Control owner per boot: restart before applying, and do not activate Camera Torch or Samae's Camera Control link in that boot. The link disappears after a respring or reboot. This package ports the CameraTorch work by elixss into Cyanide's existing SpringBoard session.\n\nGPL-3.0-only. See the licenses page for provenance."
+                                        version:@"1.0"
+                                         author:@"elixss"
+                                       category:@"SpringBoard"
+                                     symbolName:@"flashlight.on.fill"
+                                           kind:PackageInstallKindToggle
+                                     enabledKey:kSettingsCameraControlFlashlightEnabled
+                                          isNew:YES];
+        cameraControlFlashlight.settingsSection = kSecCameraControlFlashlight;
+        cameraControlFlashlight.unstableWarning = @"Only the exact iPhone 18,2 / 24B156 layout is admitted in this first port. Do not combine Camera Control owners in one boot; an unknown older observer could toggle twice.";
+        if (!camera_control_flashlight_supported_device()) {
+            cameraControlFlashlight.installDisabledReason = @"This first port is limited to iPhone18,2 / 24B156.";
+        }
 
         Package *floatingDock = [[Package alloc] initWithIdentifier:@"com.cyanide.floatingdock"
                                            name:@"iPad Dock"
@@ -733,6 +767,8 @@ static const NSInteger kSecFoldFX           = SectionFoldFX;
             snowboardLite,
             liveWP,
             appSwitcherGrid,
+            faceIDAutoHome,
+            cameraControlFlashlight,
             floatingDock,
             lockedPreviews,
             carrierAlias,

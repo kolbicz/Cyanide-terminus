@@ -57,6 +57,8 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionDockBackground,
     SectionIconLayoutBackup,
     SectionLandscapeLock,
+    SectionFaceIDAutoHome,
+    SectionCameraControlFlashlight,
     SectionCount,
 };
 
@@ -162,6 +164,8 @@ extern NSString * const kSettingsNiceBarLiteEnabled;
 extern NSString * const kSettingsAxonLiteEnabled;
 
 extern NSString * const kSettingsAppSwitcherGridEnabled;
+extern NSString * const kSettingsFaceIDAutoHomeEnabled;
+extern NSString * const kSettingsCameraControlFlashlightEnabled;
 extern NSString * const kSettingsFloatingDockEnabled;
 extern NSString * const kSettingsLockedPreviewsEnabled;
 extern NSString * const kSettingsSwitcherAutoCloseEnabled;

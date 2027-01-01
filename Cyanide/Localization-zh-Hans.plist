@@ -7848,6 +7848,70 @@ The effects are from Cylinder by Reed Weichler and Ryan Nair (MIT License), by t
 		<string>两者都恢复为 64</string>
 		<key>Phone diagnostics</key>
 		<string>手机诊断</string>
+		<key>Status: %@</key>
+		<string>状态：%@</string>
+		<key>A matching Face ID now completes the unlock and opens the Home Screen. This is one native SpringBoard method patch with no timers or polling.</key>
+		<string>匹配的 Face ID 现在会完成解锁并打开主屏幕。这是原生 SpringBoard 方法补丁，不使用计时器或轮询。</string>
+		<key>Auto-open after Face ID</key>
+		<string>Face ID 解锁后自动打开</string>
+		<key>Off by default. The patch lives in SpringBoard until it exits or the device resprings.</key>
+		<string>默认关闭。该补丁会驻留在 SpringBoard 中，直到 SpringBoard 退出或设备注销。</string>
+		<key>Restore Stock Face ID Unlock</key>
+		<string>恢复系统原始 Face ID 解锁</string>
+		<key>Turns this feature off and restores the original SpringBoard method when a live session is available.</key>
+		<string>关闭此功能，并在有活动会话时恢复原始 SpringBoard 方法。</string>
+		<key>Armed</key>
+		<string>已启用</string>
+		<key>A single press toggles the native flashlight, including while locked. The link lives in SpringBoard memory until respring or reboot. After a failed apply, restart before retrying.</key>
+		<string>单按可切换原生手电筒，锁定状态下也可使用。该关联驻留在 SpringBoard 内存中，直到注销或重新启动。应用失败后请重新启动后再试。</string>
+		<key>Camera Control flashlight</key>
+		<string>相机控制手电筒</string>
+		<key>Single press turns the flashlight on or off. iOS still owns the double-click app in Settings.</key>
+		<string>单按可打开或关闭手电筒。双击要打开的 App 仍由 iOS 的“设置”管理。</string>
+		<key>Double-click app stays in iOS Settings</key>
+		<string>双击打开的 App 仍在 iOS 设置中配置</string>
+		<key>In Settings › Camera › Camera Control, choose an app and Double Click. Cyanide waits for iOS's second click; a real double click leaves the flashlight unchanged. With Single Click, choose None for Launch Camera.</key>
+		<string>在“设置”›“相机”›“相机控制”中选择一个 App 和“双击”。Cyanide 会等待 iOS 的第二次按下；真正的双击不会改变手电筒。使用“单按”时，请为“启动相机”选择“无”。</string>
+		<key>Use one Camera Control owner per boot</key>
+		<string>每次启动只使用一个相机控制接管者</string>
+		<key>Activate after a fresh restart. Do not also activate Camera Torch or Samae's Camera Control link in that boot; a duplicate observer could toggle the flashlight twice.</key>
+		<string>请在重新启动后启用，不要在同一次启动中再启用 Camera Torch 或 Samae 的相机控制关联；重复的观察者可能会把手电筒切换两次。</string>
+		<key>Linked</key>
+		<string>已关联</string>
+		<key>Pending</key>
+		<string>等待应用</string>
+		<key>Pending or unverified</key>
+		<string>等待应用或未验证</string>
+		<key>Requires iPhone18,2 / 24B156</key>
+		<string>需要 iPhone18,2 / 24B156</string>
+		<key>Auto-open</key>
+		<string>解锁后自动打开</string>
+		<key>Face ID Auto-Home</key>
+		<string>Face ID 自动回主屏幕</string>
+		<key>Camera Control Flashlight</key>
+		<string>相机控制手电筒</string>
+		<key>Not supported on this build</key>
+		<string>此版本不支持</string>
+		<key>A matching Face ID completes the unlock and opens the Home Screen through SpringBoard's normal unlock flow. This is one method patch in SpringBoard memory, with no timers, polling or system files. A respring or reboot restores stock. Do not combine it with another Face ID unlock helper, including FastLockX Lite.</key>
+		<string>匹配的 Face ID 会通过 SpringBoard 的常规解锁流程完成解锁并打开主屏幕。这是 SpringBoard 内存中的一个方法补丁，不使用计时器、轮询或系统文件。注销或重新启动后恢复系统原始行为。请勿与包括 FastLockX Lite 在内的其他 Face ID 解锁辅助功能同时使用。</string>
+		<key>One boot, one Camera Control owner. Apply after a fresh restart and leave Camera Torch and Samae's Camera Control link off. Only the exact iPhone18,2 / 24B156 layout is enabled in this port. iOS controls whether a double click opens an app; Cyanide only delays the single-click flashlight until the second-click window closes.</key>
+		<string>每次启动只允许一个相机控制接管者。请在重新启动后应用，并关闭 Camera Torch 与 Samae 的相机控制关联。此移植仅启用 iPhone18,2 / 24B156 的精确布局。双击是否打开 App 由 iOS 控制；Cyanide 只把单击手电筒延迟到双击窗口结束。</string>
+		<key>Share diagnostics</key>
+		<string>共享诊断信息</string>
+		<key>%@
+
+Share only this summary, or explicitly include the unredacted log. %@</key>
+		<string>%@
+
+只共享此摘要，或明确选择包含未脱敏的日志。%@</string>
+		<key>Share Summary Only</key>
+		<string>仅共享摘要</string>
+		<key>Include Full Log</key>
+		<string>包含完整日志</string>
+		<key>The full live log can contain private information from multiple sessions.</key>
+		<string>完整实时日志可能包含多次会话中的隐私信息。</string>
+		<key>The full log can contain private information.</key>
+		<string>完整日志可能包含隐私信息。</string>
 	</dict>
 </dict>
 </plist>

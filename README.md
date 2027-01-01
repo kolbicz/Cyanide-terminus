@@ -88,6 +88,7 @@ these on iOS 27, see [jinsb](https://github.com/34306/jinsb), a separate app.
 | **Auto-Close Switcher Cards** | Remove an app's switcher card when it quits |
 | **iPad Dock** | iPad-style Dock with the App Library button. Choose how many recent apps it shows (1 to 8), or turn them or the App Library button off, and set its distance from the bottom |
 | **Locked App Previews** | Notification previews for apps locked with Face ID (iOS 18+) |
+| **Face ID Auto-Home** | A matching Face ID completes the unlock and opens the Home Screen, through SpringBoard's normal unlock flow; one in-memory method patch with no timers |
 | **CarPlay without Siri** | Lifts iOS 18's "To use CarPlay, enable Siri" lock-out while Siri stays off. Run it while the car is connected; CarPlay is then kept running for the next connections, until a restart (new, not tested in a car yet): Control Center button, Shortcuts action (for a "When CarPlay connects" automation), `cyanide://carplay` or Run |
 | **QuickLoader** | Executes custom .js code |
 | **Disable App Library** | Remove the App Library page |
@@ -100,6 +101,7 @@ these on iOS 27, see [jinsb](https://github.com/34306/jinsb), a separate app.
 | **CC Toggles** | Three Control Center buttons that work at once, without opening Cyanide: Location Services on or off, respring, and reboot |
 | **Clear Backgrounds** | Folders without their glass background, closed, open or both |
 | **Force 120 Hz** | Asks for 120 Hz whenever something moves, in apps and, if you like, on the Home Screen. For 120 Hz screens; uses more battery |
+| **Camera Control Flashlight** | On `iPhone18,2 / 24B156`, a single press toggles the native flashlight, including while locked, while a double click still opens the app chosen in iOS Settings. Boot-scoped; use one Camera Control owner per boot |
 | **Icon Layout Backup** | Save where your icons are each time you open an app or lock the device, and bring them back after a respring or restart. Export the layout as a file, or import one |
 | **Hide New App Dots** | No blue dot next to new or updated apps |
 | **Hide Dock Background** | No glass or blur behind the Dock icons, or a color of your own, solid or see-through |

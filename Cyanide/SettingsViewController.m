@@ -62,6 +62,8 @@
 #import "tweaks/livewp.h"
 #import "tweaks/gravitylite.h"
 #import "tweaks/appswitchergrid.h"
+#import "tweaks/faceid_autohome.h"
+#import "tweaks/camera_control_flashlight.h"
 #import "tweaks/floatingdock.h"
 #import "tweaks/locked_previews.h"
 #import "tweaks/switcher_autoclose.h"
@@ -652,6 +654,8 @@ static NSString * const kSettingsNiceBarLiteSlotYOffsetPrefix = @"NiceBarLiteSlo
 NSString * const kSettingsAxonLiteEnabled = @"AxonLiteEnabled";
 
 NSString * const kSettingsAppSwitcherGridEnabled = @"AppSwitcherGridEnabled";
+NSString * const kSettingsFaceIDAutoHomeEnabled = @"FaceIDAutoHomeEnabled";
+NSString * const kSettingsCameraControlFlashlightEnabled = @"CameraControlFlashlightEnabled";
 NSString * const kSettingsFloatingDockEnabled = @"FloatingDockEnabled";
 // Options of the iPad Dock.
 NSString * const kSettingsDockRecentsCount = @"DockRecentsCount";
@@ -1187,6 +1191,24 @@ static bool settings_stop_appswitchergrid_registered(BOOL springboardWillDie)
     return appswitchergrid_stop_in_session();
 }
 
+static bool settings_stop_faceid_autohome_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        faceidautohome_forget_remote_state();
+        return false;
+    }
+    return faceidautohome_stop_in_session();
+}
+
+static bool settings_stop_camera_control_flashlight_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        camera_control_flashlight_forget_remote_state();
+        return false;
+    }
+    return camera_control_flashlight_stop_in_session();
+}
+
 // The options first, while the Dock is still there to ask.
 static bool settings_stop_floatingdock(void)
 {
@@ -1409,6 +1431,11 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsAxonLiteEnabled, "Axon Lite", settings_request_axonlite_stop, settings_stop_axonlite_registered, axonlite_forget_remote_state, settings_axonlite_running, YES, YES },
         // BOTH NO: a one-time method swap that lives in SpringBoard on its own.
         { kSettingsAppSwitcherGridEnabled, "App Switcher Grid", NULL, settings_stop_appswitchergrid_registered, appswitchergrid_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: a one-time method swap with no timers or polling. Its stock
+        // IMP is associated with the running SpringBoard, not with Cyanide.
+        { kSettingsFaceIDAutoHomeEnabled, "Face ID Auto-Home", NULL, settings_stop_faceid_autohome_registered, faceidautohome_forget_remote_state, NULL, NO, NO },
+        // BOTH NO: the observer and timer live in SpringBoard on their own.
+        { kSettingsCameraControlFlashlightEnabled, "Camera Control Flashlight", NULL, settings_stop_camera_control_flashlight_registered, camera_control_flashlight_forget_remote_state, NULL, NO, NO },
         // BOTH NO, like Hide Labels: the iPad Dock lives in SpringBoard on its
         // own and doesn't need the RemoteCall session pinned open (which left
         // the hijacked thread in SpringBoard; killing Cyanide then crashed it
@@ -1758,6 +1785,8 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsSBCHideLabels,
             kSettingsLayoutExtrasEnabled,
             kSettingsSBToolsWithTweaks,
+            kSettingsFaceIDAutoHomeEnabled,
+            kSettingsCameraControlFlashlightEnabled,
             kSettingsFloatingDockEnabled,
             kSettingsLockedPreviewsEnabled,
             kSettingsSwitcherAutoCloseEnabled,
@@ -9830,6 +9859,23 @@ static bool settings_apply_force120(NSUserDefaults *d)
     return ok;
 }
 
+static bool settings_apply_faceid_autohome(NSUserDefaults *d)
+{
+    bool ok = faceidautohome_apply_in_session();
+    settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled,
+                                ok && [d boolForKey:kSettingsFaceIDAutoHomeEnabled]);
+    return ok;
+}
+
+static bool settings_apply_camera_control_flashlight(NSUserDefaults *d)
+{
+    bool ok = camera_control_flashlight_supported_device() &&
+              camera_control_flashlight_apply_in_session();
+    settings_mark_tweak_applied(kSettingsCameraControlFlashlightEnabled,
+                                ok && [d boolForKey:kSettingsCameraControlFlashlightEnabled]);
+    return ok;
+}
+
 // The Control Center buttons look different once SpringBoard listens.
 static bool settings_apply_cctoggles(NSUserDefaults *d)
 {
@@ -10509,6 +10555,62 @@ static void settings_schedule_live_apply_for_key(NSString *key)
                 });
             } else {
                 appswitchergrid_forget_remote_state();
+            }
+        }
+        return;
+    }
+
+    if ([key isEqualToString:kSettingsFaceIDAutoHomeEnabled]) {
+        if ([d boolForKey:kSettingsFaceIDAutoHomeEnabled] && g_springboard_rc_ready) {
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() ||
+                        ![d boolForKey:kSettingsFaceIDAutoHomeEnabled] ||
+                        !g_springboard_rc_ready) return;
+                    bool ok = settings_apply_faceid_autohome(d);
+                    printf("[SETTINGS] live Face ID Auto-Home apply result=%d\n", ok);
+                }
+                settings_notify_package_queue_changed_async();
+            });
+        } else if (![d boolForKey:kSettingsFaceIDAutoHomeEnabled]) {
+            settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (g_springboard_rc_ready) {
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                    @synchronized (settings_rc_lock()) {
+                        if (g_springboard_rc_ready) faceidautohome_stop_in_session();
+                    }
+                });
+            } else {
+                faceidautohome_forget_remote_state();
+            }
+        }
+        return;
+    }
+
+    if ([key isEqualToString:kSettingsCameraControlFlashlightEnabled]) {
+        if ([d boolForKey:kSettingsCameraControlFlashlightEnabled] && g_springboard_rc_ready) {
+            dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                @synchronized (settings_rc_lock()) {
+                    if (settings_cleanup_in_progress() ||
+                        ![d boolForKey:kSettingsCameraControlFlashlightEnabled] ||
+                        !g_springboard_rc_ready) return;
+                    bool ok = settings_apply_camera_control_flashlight(d);
+                    printf("[SETTINGS] live Camera Control Flashlight apply result=%d\n", ok);
+                }
+                settings_notify_package_queue_changed_async();
+            });
+        } else if (![d boolForKey:kSettingsCameraControlFlashlightEnabled]) {
+            settings_mark_tweak_applied(kSettingsCameraControlFlashlightEnabled, NO);
+            settings_notify_package_queue_changed_async();
+            if (g_springboard_rc_ready) {
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{
+                    @synchronized (settings_rc_lock()) {
+                        if (g_springboard_rc_ready) camera_control_flashlight_stop_in_session();
+                    }
+                });
+            } else {
+                camera_control_flashlight_forget_remote_state();
             }
         }
         return;
@@ -11217,6 +11319,8 @@ void settings_register_defaults(void)
         kSettingsLiveWPVideoPath: @"",
 
         kSettingsAppSwitcherGridEnabled: @NO,
+        kSettingsFaceIDAutoHomeEnabled: @NO,
+        kSettingsCameraControlFlashlightEnabled: @NO,
         kSettingsFloatingDockEnabled: @NO,
         kSettingsLockedPreviewsEnabled: @NO,
         kSettingsSwitcherAutoCloseEnabled: @NO,
@@ -11485,6 +11589,10 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runNiceBarLite = settings_enabled_tweak_should_run(d, kSettingsNiceBarLiteEnabled, springBoardPendingOnly);
             BOOL runAxonLite = settings_enabled_tweak_should_run(d, kSettingsAxonLiteEnabled, springBoardPendingOnly);
             BOOL runAppSwitcherGrid = settings_enabled_tweak_should_run(d, kSettingsAppSwitcherGridEnabled, springBoardPendingOnly);
+            BOOL runFaceIDAutoHome = settings_enabled_tweak_should_run(d, kSettingsFaceIDAutoHomeEnabled, springBoardPendingOnly);
+            BOOL runCameraControlFlashlight =
+                camera_control_flashlight_supported_device() &&
+                settings_enabled_tweak_should_run(d, kSettingsCameraControlFlashlightEnabled, springBoardPendingOnly);
             BOOL runFloatingDock = settings_enabled_tweak_should_run(d, kSettingsFloatingDockEnabled, springBoardPendingOnly);
             BOOL runLockedPreviews = settings_enabled_tweak_should_run(d, kSettingsLockedPreviewsEnabled, springBoardPendingOnly);
             BOOL relockPreviews = !lockedPreviewsEnabled && lockedpreviews_relock_pending();
@@ -11537,7 +11645,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 undoSpringBoardTweaks = NO;
                 forceSpringBoardRefresh = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runSpringBoardTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runFoldFX || runCircleIcons || runCCToggles || runClearBackgrounds || runForce120 || restoreDockRecents || runIconLayout || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoSpringBoardTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runSpringBoardTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFaceIDAutoHome || runCameraControlFlashlight || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runFoldFX || runCircleIcons || runCCToggles || runClearBackgrounds || runForce120 || restoreDockRecents || runIconLayout || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoSpringBoardTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             BOOL hasRunWork = runCarPlaySiri || runHotspotTTL63 || needsSpringBoard || terminusSelfTest;
             BOOL skipKernelForVPhoneSpringBoardOnly =
@@ -11567,6 +11675,8 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAxonLite) total++;
             if (runGravityLite) total++;
             if (runAppSwitcherGrid) total++;
+            if (runFaceIDAutoHome) total++;
+            if (runCameraControlFlashlight) total++;
             if (runFloatingDock) total++;
             if (runLockedPreviews || relockPreviews) total++;
             if (runAutoClose) total++;
@@ -11598,6 +11708,8 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runNiceBarLite) [enabledTweaks addObject:@"nicebar"];
             if (runAxonLite) [enabledTweaks addObject:@"axon"];
             if (runAppSwitcherGrid) [enabledTweaks addObject:@"app-switcher-grid"];
+            if (runFaceIDAutoHome) [enabledTweaks addObject:@"faceid-autohome"];
+            if (runCameraControlFlashlight) [enabledTweaks addObject:@"camera-control-flashlight"];
             if (runHotspotTTL63) [enabledTweaks addObject:@"hotspot-ttl-63"];
             if (runFloatingDock) [enabledTweaks addObject:@"ipad-dock"];
             if (runLockedPreviews) [enabledTweaks addObject:@"locked-previews"];
@@ -12816,6 +12928,31 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                         bool ok = settings_apply_force120(d);
                         printf("[SETTINGS] Force 120 Hz result=%d\n", ok);
                         if (!ok) [runWarnings addObject:@"Force 120 Hz"];
+                    }
+
+                    if (runFaceIDAutoHome) {
+                        settings_progress(&step, total, "Linking Face ID Auto-Home");
+                        bool ok = settings_apply_faceid_autohome(d);
+                        printf("[SETTINGS] Face ID Auto-Home result=%d\n", ok);
+                        log_user("%s Face ID Auto-Home %s.\n",
+                                 ok ? "[OK]" : "[WARN]",
+                                 ok ? "linked. A matching face opens the Home Screen" :
+                                      "did not link");
+                        if (!ok) [runWarnings addObject:@"Face ID Auto-Home"];
+                    }
+
+                    if (runCameraControlFlashlight) {
+                        settings_progress(&step, total, "Linking Camera Control flashlight");
+                        bool supported = camera_control_flashlight_supported_device();
+                        bool ok = supported &&
+                                  settings_apply_camera_control_flashlight(d);
+                        printf("[SETTINGS] Camera Control Flashlight result=%d\n", ok);
+                        log_user("%s Camera Control Flashlight %s%s%s.\n",
+                                 ok ? "[OK]" : "[WARN]", ok ? "linked" : "did not link",
+                                 ok ? "" : ": ",
+                                 ok ? "" : (!supported ? "unsupported device/build" :
+                                               (camera_control_flashlight_last_error() ?: "unknown error")));
+                        if (!ok) [runWarnings addObject:@"Camera Control Flashlight"];
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -18853,6 +18990,54 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)faceIDAutoHomeRows
+{
+    BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsFaceIDAutoHomeEnabled];
+    BOOL applied = settings_tweak_is_applied(kSettingsFaceIDAutoHomeEnabled);
+    NSString *status = applied ? @"Armed" : (enabled ? @"Queued" : @"Off");
+    return @[
+        @{ @"kind": @"info",
+           @"title": [NSString stringWithFormat:CyanideLocalized(@"Status: %@"),
+                      CyanideLocalized(status)],
+           @"subtitle": @"A matching Face ID now completes the unlock and opens the Home Screen. This is one native SpringBoard method patch with no timers or polling." },
+        @{ @"kind": @"toggle",
+           @"key": kSettingsFaceIDAutoHomeEnabled,
+           @"title": @"Auto-open after Face ID",
+           @"subtitle": @"Off by default. The patch lives in SpringBoard until it exits or the device resprings." },
+        @{ @"kind": @"button",
+           @"title": @"Restore Stock Face ID Unlock",
+           @"subtitle": @"Turns this feature off and restores the original SpringBoard method when a live session is available.",
+           @"action": @"faceidautohome-restore",
+           @"destructive": @YES },
+    ];
+}
+
+- (NSArray<NSDictionary *> *)cameraControlFlashlightRows
+{
+    BOOL requested = [NSUserDefaults.standardUserDefaults boolForKey:kSettingsCameraControlFlashlightEnabled];
+    BOOL applied = settings_tweak_is_applied(kSettingsCameraControlFlashlightEnabled);
+    BOOL supported = camera_control_flashlight_supported_device();
+    NSString *status = !supported ? @"Requires iPhone18,2 / 24B156" :
+        (applied ? @"Linked" : (requested ? @"Pending or unverified" : @"Off"));
+    return @[
+        @{ @"kind": @"info",
+           @"title": [NSString stringWithFormat:CyanideLocalized(@"Status: %@"),
+                      CyanideLocalized(status)],
+           @"subtitle": @"A single press toggles the native flashlight, including while locked. The link lives in SpringBoard memory until respring or reboot. After a failed apply, restart before retrying." },
+        @{ @"kind": @"toggle",
+           @"key": kSettingsCameraControlFlashlightEnabled,
+           @"title": @"Camera Control flashlight",
+           @"subtitle": @"Single press turns the flashlight on or off. iOS still owns the double-click app in Settings.",
+           @"disabled": @(!supported) },
+        @{ @"kind": @"info",
+           @"title": @"Double-click app stays in iOS Settings",
+           @"subtitle": @"In Settings › Camera › Camera Control, choose an app and Double Click. Cyanide waits for iOS's second click; a real double click leaves the flashlight unchanged. With Single Click, choose None for Launch Camera." },
+        @{ @"kind": @"info",
+           @"title": @"Use one Camera Control owner per boot",
+           @"subtitle": @"Activate after a fresh restart. Do not also activate Camera Torch or Samae's Camera Control link in that boot; a duplicate observer could toggle the flashlight twice." },
+    ];
+}
+
 - (NSArray<NSDictionary *> *)switcherAutoCloseRows
 {
     NSArray<NSString *> *ids = settings_autoclose_bundles(NSUserDefaults.standardUserDefaults);
@@ -19104,6 +19289,17 @@ static const NSInteger kPasscodePreviewRow = 1;
     } else if (section == SectionAppSwitcherGrid) {
         [out addObject:@{@"title": @"Switcher style",
                          @"value": settings_tweak_is_applied(kSettingsAppSwitcherGridEnabled) ? @"Grid" : @"Stock"}];
+    } else if (section == SectionFaceIDAutoHome) {
+        BOOL requested = [d boolForKey:kSettingsFaceIDAutoHomeEnabled];
+        [out addObject:@{@"title": @"Auto-open",
+                         @"value": CyanideLocalized(settings_tweak_is_applied(kSettingsFaceIDAutoHomeEnabled) ? @"Armed" : (requested ? @"Queued" : @"Off"))}];
+    } else if (section == SectionCameraControlFlashlight) {
+        BOOL requested = [d boolForKey:kSettingsCameraControlFlashlightEnabled];
+        NSString *value = !camera_control_flashlight_supported_device()
+            ? @"Not supported on this build"
+            : (settings_tweak_is_applied(kSettingsCameraControlFlashlightEnabled) ? @"Linked" :
+               (requested ? @"Pending" : @"Off"));
+        [out addObject:@{@"title": @"Camera Control", @"value": CyanideLocalized(value)}];
     } else if (section == SectionFastLockXLite) {
         BOOL alwaysOnIntent = [d boolForKey:kSettingsFastLockXLiteEnabled];
         BOOL alwaysOnApplied = settings_tweak_is_applied(kSettingsFastLockXLiteEnabled);
@@ -19197,6 +19393,8 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionNiceBarLite: return self.nicebarLiteRows;
         case SectionAxonLite:  return self.axonLiteRows;
         case SectionAppSwitcherGrid: return self.appSwitcherGridRows;
+        case SectionFaceIDAutoHome: return self.faceIDAutoHomeRows;
+        case SectionCameraControlFlashlight: return self.cameraControlFlashlightRows;
         case SectionFastLockXLite: return settings_fastlockx_lite_install_allowed() ? self.fastLockXLiteRows : @[];
         case SectionGravityLite: return self.gravityLiteRows;
         case SectionLocationSim: return self.locationSimRows;
@@ -19247,6 +19445,8 @@ static const NSInteger kPasscodePreviewRow = 1;
 #endif
         @{ @"title": @"Gravity Lite",       @"icon": @"arrow.down.circle.fill",              @"color": [UIColor systemGreenColor],  @"section": @(SectionGravityLite) },
         @{ @"title": @"App Switcher Grid",  @"icon": @"square.grid.2x2.fill",                @"color": [UIColor systemOrangeColor], @"section": @(SectionAppSwitcherGrid) },
+        @{ @"title": @"Face ID Auto-Home",  @"icon": @"lock.open.fill",                      @"color": [UIColor systemGreenColor],  @"section": @(SectionFaceIDAutoHome) },
+        @{ @"title": @"Camera Control Flashlight", @"icon": @"flashlight.on.fill",           @"color": [UIColor systemYellowColor], @"section": @(SectionCameraControlFlashlight) },
         @{ @"title": @"iPad Dock",          @"icon": @"dock.rectangle",                      @"color": [UIColor systemBlueColor],   @"section": @(SectionFloatingDock) },
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
         @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
@@ -19751,6 +19951,12 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
     }
     if (s == SectionAppSwitcherGrid) {
         return CyanideLocalized(@"Runtime patch. It changes SpringBoard's app switcher style in memory, writes no system files, and a respring restores stock. Unsupported builds may glitch the app switcher or crash SpringBoard.");
+    }
+    if (s == SectionFaceIDAutoHome) {
+        return CyanideLocalized(@"A matching Face ID completes the unlock and opens the Home Screen through SpringBoard's normal unlock flow. This is one method patch in SpringBoard memory, with no timers, polling or system files. A respring or reboot restores stock. Do not combine it with another Face ID unlock helper, including FastLockX Lite.");
+    }
+    if (s == SectionCameraControlFlashlight) {
+        return CyanideLocalized(@"One boot, one Camera Control owner. Apply after a fresh restart and leave Camera Torch and Samae's Camera Control link off. Only the exact iPhone18,2 / 24B156 layout is enabled in this port. iOS controls whether a double click opens an app; Cyanide only delays the single-click flashlight until the second-click window closes.");
     }
     if (s == SectionGravityLite) {
         return CyanideLocalized(@"RemoteCall-only core port of Julio Verne's Gravity. Activate applies UIDynamicAnimator gravity, collision, bounce, friction, optional dock physics, and accelerometer steering to SpringBoard icon snapshots right away; there is no Installer package. It can restore the icon layout or fire a manual explosion pulse while the SpringBoard session is active.\n\nNot included in this core port: Activator/Home-button hooks, drag gestures, automatic shake effects, and preference-daemon notifications.");
@@ -22042,6 +22248,53 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
     [self.navigationController pushViewController:vc animated:YES];
 }
 
+// Build the public summary from metadata only. Do not read, flush or copy a
+// log until the user explicitly chooses the full-log action.
+- (void)chooseDiagnosticShareFrom:(UIView *)sourceView live:(BOOL)live
+{
+    NSString *appVersion = settings_app_version_string();
+    NSString *iosVersion = [UIDevice currentDevice].systemVersion ?: @"unknown";
+    struct utsname info;
+    uname(&info);
+    NSString *machine = [NSString stringWithUTF8String:info.machine] ?: @"unknown";
+    NSString *summary = [NSString stringWithFormat:@"Cyanide %@ · iOS %@ · %@",
+                         appVersion, iosVersion, machine];
+
+    NSString *warning = live
+        ? CyanideLocalized(@"The full live log can contain private information from multiple sessions.")
+        : CyanideLocalized(@"The full log can contain private information.");
+    UIAlertController *choice = [UIAlertController
+        alertControllerWithTitle:@"Share diagnostics"
+                         message:[NSString stringWithFormat:CyanideLocalized(@"%@\n\nShare only this summary, or explicitly include the unredacted log. %@"),
+                                  summary, warning]
+                  preferredStyle:UIAlertControllerStyleAlert];
+
+    [choice addAction:[UIAlertAction actionWithTitle:@"Share Summary Only"
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction *action) {
+        UIActivityViewController *vc = [[UIActivityViewController alloc]
+            initWithActivityItems:@[summary] applicationActivities:nil];
+        UIPopoverPresentationController *popover = vc.popoverPresentationController;
+        if (popover) {
+            UIView *anchor = sourceView.window && sourceView.window == self.view.window
+                ? sourceView : self.view;
+            popover.sourceView = anchor;
+            popover.sourceRect = anchor.bounds;
+        }
+        [self presentViewController:vc animated:YES completion:nil];
+    }]];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Include Full Log"
+                                               style:UIAlertActionStyleDestructive
+                                             handler:^(UIAlertAction *action) {
+        if (live) [self openShareLiveLogFrom:sourceView];
+        else [self openShareLog];
+    }]];
+    [choice addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                               style:UIAlertActionStyleCancel
+                                             handler:nil]];
+    [self presentViewController:choice animated:YES completion:nil];
+}
+
 - (void)openShareLog
 {
     log_share(self, nil);
@@ -22097,7 +22350,8 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
                                                                      applicationActivities:nil];
     UIPopoverPresentationController *popover = vc.popoverPresentationController;
     if (popover) {
-        UIView *anchor = sourceView ?: self.view;
+        UIView *anchor = sourceView.window && sourceView.window == self.view.window
+            ? sourceView : self.view;
         popover.sourceView = anchor;
         popover.sourceRect = anchor.bounds;
     }
@@ -24197,10 +24451,10 @@ void cyanide_present_contact(UIViewController *host)
                     }
                     case 2: [self showAppIconPickerFromRow:indexPath]; break;
                     case 3: [self openViewLog]; break;
-                    case 4: [self openShareLog]; break;
+                    case 4:
                     case 5: {
                         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-                        [self openShareLiveLogFrom:cell];
+                        [self chooseDiagnosticShareFrom:cell live:(indexPath.row == 5)];
                         break;
                     }
                     case 6: [self presentLanguagePicker]; break;
@@ -24778,6 +25032,38 @@ void cyanide_present_contact(UIViewController *host)
                 });
                 settings_post_actions_complete_async(flxOK, flxMessage);
             }
+        });
+        return;
+    }
+
+    if (indexPath.section == SectionFaceIDAutoHome) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        if (![row[@"kind"] isEqualToString:@"button"]) return;
+        if (![row[@"action"] isEqualToString:@"faceidautohome-restore"]) return;
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        [d setBool:NO forKey:kSettingsFaceIDAutoHomeEnabled];
+        [d synchronize];
+        settings_notify_package_queue_changed_async();
+        if (!g_springboard_rc_ready) {
+            settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+            faceidautohome_forget_remote_state();
+            log_user("[AUTOHOME] Face ID Auto-Home disabled. No active SpringBoard session was available; respring restores stock if needed.\n");
+            [self reloadSectionOrAll:SectionFaceIDAutoHome];
+            return;
+        }
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{
+            @synchronized (settings_rc_lock()) {
+                if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
+                bool ok = faceidautohome_stop_in_session();
+                if (ok) settings_mark_tweak_applied(kSettingsFaceIDAutoHomeEnabled, NO);
+                log_user("%s Face ID Auto-Home restore %s.\n",
+                         ok ? "[OK]" : "[WARN]",
+                         ok ? "completed" : "did not find an active patch; respring restores stock");
+            }
+            settings_notify_package_queue_changed_async();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self reloadSectionOrAll:SectionFaceIDAutoHome];
+            });
         });
         return;
     }
