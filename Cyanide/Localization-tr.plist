@@ -107,8 +107,6 @@
 		<string>Süreçleri çekirdek erişimi olmadan inceleyin</string>
 		<key>Invalid request.</key>
 		<string>Geçersiz istek.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Başka bir Konum Servisleri isteği önce geldi.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Daha yeni bir Konum Servisleri isteği bunun yerini aldı.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ Kaydetme, respring veya yeniden başlatmayla durur ve bir sonraki Cyanide çalı
 		<string>Konum Servisleri</string>
 		<key>Location Services Link</key>
 		<string>Konum Servisleri bağlantısı</string>
-		<key>Location Services links</key>
-		<string>Konum Servisleri bağlantıları</string>
 		<key>Location Services Off</key>
 		<string>Konum Servisleri kapalı</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ Kaydetme, respring veya yeniden başlatmayla durur ve bir sonraki Cyanide çalı
 		<string>Direnç</string>
 		<key>Respring</key>
 		<string>SpringBoard’u yeniden başlat</string>
-		<key>Respring and reboot links</key>
-		<string>SpringBoard ve aygıtı yeniden başlatma bağlantıları</string>
 		<key>Respring?</key>
 		<string>SpringBoard yeniden başlatılsın mı?</string>
 		<key>Restart Cyanide to apply the new language.</key>

@@ -107,8 +107,6 @@
 		<string>Просмотр процессов без доступа к ядру</string>
 		<key>Invalid request.</key>
 		<string>Недопустимый запрос.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Другой запрос к службам геолокации пришёл раньше.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Этот запрос заменён более новым запросом к службам геолокации.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ Saving stops with a respring or restart and starts again with the next Cyanide r
 		<string>Службы геолокации</string>
 		<key>Location Services Link</key>
 		<string>Ссылка для служб геолокации</string>
-		<key>Location Services links</key>
-		<string>Ссылки для служб геолокации</string>
 		<key>Location Services Off</key>
 		<string>Службы геолокации отключены</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ Saving stops with a respring or restart and starts again with the next Cyanide r
 		<string>Сопротивление</string>
 		<key>Respring</key>
 		<string>Перезапустить SpringBoard</string>
-		<key>Respring and reboot links</key>
-		<string>Ссылки перезапуска SpringBoard и перезагрузки устройства</string>
 		<key>Respring?</key>
 		<string>Перезапустить SpringBoard?</string>
 		<key>Restart Cyanide to apply the new language.</key>

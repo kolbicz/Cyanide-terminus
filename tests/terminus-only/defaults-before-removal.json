@@ -60,8 +60,6 @@
   "kSettingsFastLockXLiteBlockLowPower": "@NO,",
   "kSettingsFastLockXLiteRetryInterval": "@0.3,",
   "kSettingsRunAutoRetry": "@NO,",
-  "kSettingsLocationServicesLinksEnabled": "@NO,",
-  "kSettingsPowerLinksEnabled": "@NO,",
   "kSettingsRunAutoRetryMaxAttempts": "@8,",
   "kSettingsGravityLiteEnabled": "@NO,",
   "kSettingsGravityLiteDockEnabled": "@YES,",

@@ -107,8 +107,6 @@
 		<string>Sprawdzaj procesy bez dostępu do jądra</string>
 		<key>Invalid request.</key>
 		<string>Nieprawidłowe żądanie.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Inne żądanie dotyczące usług lokalizacji dotarło wcześniej.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Nowsze żądanie dotyczące usług lokalizacji zastąpiło to żądanie.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ Zapisywanie kończy się wraz z respringiem lub ponownym uruchomieniem i zaczyna
 		<string>Usługi lokalizacji</string>
 		<key>Location Services Link</key>
 		<string>Łącze usług lokalizacji</string>
-		<key>Location Services links</key>
-		<string>Łącza usług lokalizacji</string>
 		<key>Location Services Off</key>
 		<string>Usługi lokalizacji wyłączone</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ Zapisywanie kończy się wraz z respringiem lub ponownym uruchomieniem i zaczyna
 		<string>Opór</string>
 		<key>Respring</key>
 		<string>Uruchom ponownie SpringBoard</string>
-		<key>Respring and reboot links</key>
-		<string>Łącza do restartu SpringBoard lub urządzenia</string>
 		<key>Respring?</key>
 		<string>Uruchomić ponownie SpringBoard?</string>
 		<key>Restart Cyanide to apply the new language.</key>

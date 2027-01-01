@@ -107,8 +107,6 @@
 		<string>Prozesse ohne Kernel-Zugriff untersuchen</string>
 		<key>Invalid request.</key>
 		<string>Ungültige Anfrage.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Eine andere Anfrage für die Ortungsdienste kam zuerst.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Eine neuere Anfrage für die Ortungsdienste hat diese ersetzt.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -755,8 +753,6 @@ Das Sichern endet mit einem Respring oder Neustart und beginnt mit dem nächsten
 		<string>Ortungsdienste</string>
 		<key>Location Services Link</key>
 		<string>Link für Ortungsdienste</string>
-		<key>Location Services links</key>
-		<string>Ortungsdienste-Links</string>
 		<key>Location Services Off</key>
 		<string>Ortungsdienste deaktiviert</string>
 		<key>Location Services On</key>
@@ -915,8 +911,6 @@ Das Sichern endet mit einem Respring oder Neustart und beginnt mit dem nächsten
 		<string>Widerstand</string>
 		<key>Respring</key>
 		<string>Respring</string>
-		<key>Respring and reboot links</key>
-		<string>Respring- und Neustart-Links</string>
 		<key>Respring?</key>
 		<string>Respring?</string>
 		<key>Restart Cyanide to apply the new language.</key>

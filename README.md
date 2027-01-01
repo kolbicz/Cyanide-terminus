@@ -89,7 +89,7 @@ these on iOS 27, see [jinsb](https://github.com/34306/jinsb), a separate app.
 | **iPad Dock** | iPad-style Dock with the App Library button. Choose how many recent apps it shows (1 to 8), or turn them or the App Library button off, and set its distance from the bottom |
 | **Locked App Previews** | Notification previews for apps locked with Face ID (iOS 18+) |
 | **Face ID Auto-Home** | A matching Face ID completes the unlock and opens the Home Screen, through SpringBoard's normal unlock flow; one in-memory method patch with no timers |
-| **CarPlay without Siri** | Lifts iOS 18's "To use CarPlay, enable Siri" lock-out while Siri stays off. Run it while the car is connected; CarPlay is then kept running for the next connections, until a restart (new, not tested in a car yet): Control Center button, Shortcuts action (for a "When CarPlay connects" automation), `cyanide://carplay` or Run |
+| **CarPlay without Siri** | Lifts iOS 18's "To use CarPlay, enable Siri" lock-out while Siri stays off. Run it while the car is connected; CarPlay is then kept running for the next connections, until a restart (new, not tested in a car yet): Control Center button, Shortcuts action (for a "When CarPlay connects" automation) or Run |
 | **QuickLoader** | Executes custom .js code |
 | **Disable App Library** | Remove the App Library page |
 | **Disable Today View** | Remove the widgets page left of the first home screen page |
@@ -203,15 +203,13 @@ in the background, and captures never overlap.
 action (iOS 17 and later), which opens Cyanide.
 
 **Respring** and **Reboot** are also Shortcuts / Siri / Action button actions
-(iOS 17 and later), and can be opened as `cyanide://respring` and
-`cyanide://reboot` links once "Respring and reboot links" is on. Reboot needs
-kernel access from an earlier run.
+(iOS 17 and later). Reboot needs kernel access from an earlier run.
 
 The three **CC Toggles** buttons in Control Center (iOS 18) do the same without
 opening Cyanide. They need one Cyanide run after each respring or restart.
 
-**CarPlay without Siri** is also a Control Center button (iOS 18), a Shortcuts
-action and a `cyanide://carplay` link. For hands-free use, create a personal
+**CarPlay without Siri** is also a Control Center button (iOS 18) and a Shortcuts
+action. For hands-free use, create a personal
 automation in Shortcuts: **CarPlay → Connects → Run Immediately**, with the
 "CarPlay without Siri" action. It needs the package turned on and kernel
 access from an earlier run.
@@ -226,8 +224,6 @@ Under **Settings → Launch Options**:
 | **Controlled panic on injection wedge** | Diagnostic: write the log and panic on purpose instead of waiting for a watchdog reset. |
 | **Tweak apply speed** | Compatible / Fast / Fastest. Higher settings cut the delay paid between the remote calls that apply a tweak. |
 | **Verbose logging** | Full RemoteCall internals in the log, for bug reports. |
-| **Location Services links** | Allow `cyanide://location-services` links (off by default). |
-| **Respring and reboot links** | Allow `cyanide://respring` and `cyanide://reboot` links (off by default). |
 | **Repo sources** | Show or hide the Sources tab and repo tweaks. |
 | **Apply Installer changes right away** | With saved kernel access, activating or deactivating a tweak applies just that tweak at once instead of queueing it (on by default). |
 | **Keep app alive in background** | Lets scripts with timers and longer tasks go on while Cyanide is in the background. |

@@ -107,8 +107,6 @@
 		<string>ตรวจสอบโปรเซสโดยไม่ต้องเข้าถึงเคอร์เนล</string>
 		<key>Invalid request.</key>
 		<string>คำขอไม่ถูกต้อง</string>
-		<key>Another Location Services request came first.</key>
-		<string>มีคำขอบริการหาตำแหน่งที่ตั้งอื่นมาถึงก่อน</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>คำขอบริการหาตำแหน่งที่ตั้งที่ใหม่กว่าได้แทนที่คำขอนี้</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ Saving stops with a respring or restart and starts again with the next Cyanide r
 		<string>บริการหาตำแหน่งที่ตั้ง</string>
 		<key>Location Services Link</key>
 		<string>ลิงก์บริการหาตำแหน่งที่ตั้ง</string>
-		<key>Location Services links</key>
-		<string>ลิงก์บริการหาตำแหน่งที่ตั้ง</string>
 		<key>Location Services Off</key>
 		<string>ปิดบริการหาตำแหน่งที่ตั้งแล้ว</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ Saving stops with a respring or restart and starts again with the next Cyanide r
 		<string>แรงต้าน</string>
 		<key>Respring</key>
 		<string>เริ่มการทำงานของ SpringBoard ใหม่</string>
-		<key>Respring and reboot links</key>
-		<string>ลิงก์เริ่มการทำงานของ SpringBoard และอุปกรณ์ใหม่</string>
 		<key>Respring?</key>
 		<string>เริ่มการทำงานของ SpringBoard ใหม่หรือไม่</string>
 		<key>Restart Cyanide to apply the new language.</key>

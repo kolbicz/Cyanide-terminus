@@ -107,8 +107,6 @@
 		<string>فحص العمليات دون الوصول إلى النواة</string>
 		<key>Invalid request.</key>
 		<string>طلب غير صالح.</string>
-		<key>Another Location Services request came first.</key>
-		<string>وصل طلب آخر لخدمات الموقع أولاً.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>استُبدل هذا الطلب بطلب أحدث لخدمات الموقع.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ Saving stops with a respring or restart and starts again with the next Cyanide r
 		<string>خدمات الموقع</string>
 		<key>Location Services Link</key>
 		<string>رابط خدمات الموقع</string>
-		<key>Location Services links</key>
-		<string>روابط خدمات الموقع</string>
 		<key>Location Services Off</key>
 		<string>خدمات الموقع متوقفة</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ Saving stops with a respring or restart and starts again with the next Cyanide r
 		<string>المقاومة</string>
 		<key>Respring</key>
 		<string>إعادة تشغيل SpringBoard</string>
-		<key>Respring and reboot links</key>
-		<string>روابط إعادة تشغيل SpringBoard والجهاز</string>
 		<key>Respring?</key>
 		<string>هل تريد إعادة تشغيل SpringBoard؟</string>
 		<key>Restart Cyanide to apply the new language.</key>

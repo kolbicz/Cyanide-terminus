@@ -391,10 +391,6 @@ BOOL settings_filesystem_access_available(void);
 // kSettingsFullExploitRequiredMessage, so the caller can ask the user first
 // (a full run can reboot A18/M4 devices) and retry with YES.
 extern NSString * const kSettingsFullExploitRequiredMessage;
-// cyanide://location-services links accepted (default NO: any app could open them).
-extern NSString * const kSettingsLocationServicesLinksEnabled;
-// cyanide://respring and cyanide://reboot links accepted (default NO).
-extern NSString * const kSettingsPowerLinksEnabled;
 void settings_unlock_filesystem_async(BOOL allowFullExploit,
                                       void (^completion)(BOOL ok, NSString *message));
 // The File Browser's own unlock path: Terminus root tokens on iOS 27 (cached
@@ -486,14 +482,14 @@ UIViewController *settings_make_cleaner_viewer(void);
 // `animateOver` seconds (0 = at once), and show `step`. `target` is what the
 // action is setting (Location Services: 1 = on, 0 = off). Main queue.
 typedef void (^SettingsProgressBlock)(float fraction, NSString *step, NSTimeInterval animateOver, int target);
-// Respring or reboot without asking (links, Shortcuts, Control Center), with
+// Respring or reboot without asking (Shortcuts, Control Center), with
 // the same cleanup as the Settings rows. Completion on the main queue once it
 // is under way or was refused.
 // progress (optional, main queue): the steps, as for Location Services.
 void settings_power_action_async(BOOL reboot, UIViewController *host,
                                  SettingsProgressBlock progress,
                                  void (^completion)(BOOL ok, NSString *message));
-// CarPlay without Siri (button, Shortcuts action, cyanide://carplay). Needs
+// CarPlay without Siri (button, Shortcuts action). Needs
 // live or parked kernel access; never starts the full exploit. Completion on
 // the main queue with the result. progress as above (target -1).
 void settings_carplay_unlock_async(SettingsProgressBlock progress,

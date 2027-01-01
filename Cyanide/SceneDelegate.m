@@ -147,10 +147,6 @@ static BOOL scene_request_launched_app(void)
 // afterwards — a request that found Cyanide already open must never take
 // the app (and whatever the user had open in it) down with the card.
 @property (nonatomic, assign) BOOL pendingActionCold;
-// A cyanide://location-services link arrived while links are off; told once active.
-@property (nonatomic, assign) BOOL blockedLinkNotice;
-// The blocked link was a respring/reboot one (different notice).
-@property (nonatomic, assign) BOOL blockedLinkWasPower;
 // Who asked for pendingActionURL, if it was a Shortcuts action or the CarPlay button.
 @property (nonatomic, copy) CYLocationRequestCompletion pendingActionCompletion;
 // A successful quiet run that couldn't go Home because Cyanide was inactive
@@ -206,10 +202,7 @@ static CYLocationRequestCompletion g_scene_intent_completion = nil;
         // Diagnostics: what iOS says about why this scene connected.
         NSMutableArray *acts = [NSMutableArray array];
         for (NSUserActivity *a in connectionOptions.userActivities) [acts addObject:a.activityType ?: @"?"];
-        UIOpenURLContext *ctx = connectionOptions.URLContexts.anyObject;
-        log_user("[URL] connect: urls=%lu src=%s activities=[%s] handoff=%s shortcut=%s\n",
-                 (unsigned long)connectionOptions.URLContexts.count,
-                 ctx.options.sourceApplication.UTF8String ?: "-",
+        log_user("[URL] connect: activities=[%s] handoff=%s shortcut=%s\n",
                  [acts componentsJoinedByString:@","].UTF8String,
                  connectionOptions.handoffUserActivityType.UTF8String ?: "-",
                  connectionOptions.shortcutItem.type.UTF8String ?: "-");
@@ -240,42 +233,24 @@ static CYLocationRequestCompletion g_scene_intent_completion = nil;
             [inv invoke];
         }
     }
-    // Cold launch from a shortcut URL (or a Control Center toggle that ran
-    // before this scene existed); handled once the scene is active. Both
-    // paths cold-launched Cyanide — no scene existed before the request —
+    // Cold launch from a Shortcuts action or Control Center button that ran
+    // before this scene existed; handled once the scene is active. It
+    // cold-launched Cyanide — no scene existed before the request —
     // so a successful quiet run may remove the switcher card afterwards.
-    NSURL *linkURL = connectionOptions.URLContexts.anyObject.URL;
-    if (linkURL && ![self acceptLinkURL:linkURL]) linkURL = nil;
-    if (linkURL) {
-        [self setPendingURL:linkURL completion:nil coldLaunched:scene_request_launched_app()];
-        if (g_scene_intent_completion) g_scene_intent_completion(NO, @"Another Location Services request came first.");
-    } else {
-        // (No request yet when g_scene_intent_url is nil: don't count one.)
-        BOOL launched = g_scene_intent_url ? scene_request_launched_app() : NO;
-        [self setPendingURL:g_scene_intent_url completion:g_scene_intent_completion coldLaunched:launched];
-    }
+    // (No request yet when g_scene_intent_url is nil: don't count one.)
+    BOOL launched = g_scene_intent_url ? scene_request_launched_app() : NO;
+    [self setPendingURL:g_scene_intent_url completion:g_scene_intent_completion coldLaunched:launched];
     g_scene_intent_url = nil;
     g_scene_intent_completion = nil;
     [self coverEarlyForURL:self.pendingActionURL];
     cyanide_launch_trace("scene willConnect: exit");
 }
 
-- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
-    NSURL *url = URLContexts.anyObject.URL;
-    if (!url || ![self acceptLinkURL:url]) {
-        if (scene.activationState == UISceneActivationStateForegroundActive) [self showBlockedLinkNoticeIfNeeded];
-        return;
-    }
-    // A URL delivered to an already-connected scene: Cyanide was open.
-    [self receiveActionURL:url scene:scene completion:nil coldLaunched:scene_request_launched_app()];
-}
-
-// cyanide:// links can be opened by ANY app, without a prompt (only Safari
-// asks), and a Location Services link changes a system-wide setting (and
-// Find My). So links are off unless the user turns on Settings → Launch
-// Options → "Location Services links". Control Center and the Shortcuts
-// action are not links: they come in through +cy_runLocationURL:completion:,
-// which iOS only calls for the user's own controls and shortcuts.
+// Requests are written as cyanide:// URLs, but only inside this process:
+// Cyanide registers no URL scheme, because any app could look for it to find
+// out that Cyanide is installed, and could open such links without asking.
+// They come in through +cy_runLocationURL:completion:, which iOS only calls
+// for the user's own controls and shortcuts.
 static BOOL scene_is_carplay_url(NSURL *url) {
     return [url.host.lowercaseString isEqualToString:@"carplay"];
 }
@@ -283,40 +258,6 @@ static BOOL scene_is_carplay_url(NSURL *url) {
 static BOOL scene_is_power_url(NSURL *url) {
     NSString *host = url.host.lowercaseString;
     return [host isEqualToString:@"respring"] || [host isEqualToString:@"reboot"];
-}
-
-- (BOOL)acceptLinkURL:(NSURL *)url {
-    if (scene_is_power_url(url)) {
-        // Same reasoning as Location Services: any app could restart the
-        // device, so these links are off unless the user turns them on.
-        if ([NSUserDefaults.standardUserDefaults boolForKey:kSettingsPowerLinksEnabled]) return YES;
-        printf("[URL] link ignored (respring and reboot links are off): %s\n", url.absoluteString.UTF8String);
-        self.blockedLinkNotice = YES;
-        self.blockedLinkWasPower = YES;
-        return NO;
-    }
-    if (![url.host.lowercaseString isEqualToString:@"location-services"]) return YES;   // other links: unchanged
-    if ([NSUserDefaults.standardUserDefaults boolForKey:kSettingsLocationServicesLinksEnabled]) return YES;
-    printf("[LOCSVC] link ignored (Location Services links are off): %s\n", url.absoluteString.UTF8String);
-    self.blockedLinkNotice = YES;
-    return NO;
-}
-
-- (void)showBlockedLinkNoticeIfNeeded {
-    if (!self.blockedLinkNotice) return;
-    self.blockedLinkNotice = NO;
-    if (self.blockedLinkWasPower) {
-        self.blockedLinkWasPower = NO;
-        [self showAlertTitle:@"Respring / Reboot Link"
-                     message:@"A link asked Cyanide to respring or reboot. These links are off, so nothing happened. "
-                             @"Use the Control Center buttons or the Shortcuts actions instead, or turn on "
-                             @"Settings → Launch Options → Respring and reboot links."];
-        return;
-    }
-    [self showAlertTitle:@"Location Services Link"
-                 message:@"A link asked Cyanide to change Location Services. Links are off, so nothing was changed. "
-                         @"Use the Control Center toggle or the Shortcuts action instead, or turn on "
-                         @"Settings → Launch Options → Location Services links."];
 }
 
 // A request waiting for activation. A newer one replaces it; the replaced
@@ -383,10 +324,9 @@ static BOOL scene_is_power_url(NSURL *url) {
 }
 
 // Strictly parses cyanide://location-services/<toggle|on|off>
-// [?keepInSwitcher=<1|0>][&log=<1|0>] (also under the com.zeroxjf.ios-cyanide1
-// scheme). Anything else — another scheme, extra path parts, an unknown
-// action or option, or an unclear value — is rejected, never treated as a
-// toggle. Returns NO with *error set.
+// [?keepInSwitcher=<1|0>][&log=<1|0>]. Anything else — another scheme, extra
+// path parts, an unknown action or option, or an unclear value — is rejected,
+// never treated as a toggle. Returns NO with *error set.
 static BOOL scene_parse_bool(NSString *value, BOOL *out)
 {
     NSString *v = value.lowercaseString ?: @"";
@@ -400,7 +340,7 @@ static BOOL scene_parse_location_url(NSURL *url, int *desiredOut, BOOL *keepCard
 {
     NSURLComponents *c = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
     NSString *scheme = c.scheme.lowercaseString;
-    if (!c || !([scheme isEqualToString:@"cyanide"] || [scheme isEqualToString:@"com.zeroxjf.ios-cyanide1"])) {
+    if (!c || ![scheme isEqualToString:@"cyanide"]) {
         *error = @"Unsupported link.";
         return NO;
     }
@@ -714,8 +654,7 @@ static const double kQuietMinPhase = 0.35;   // a phase stays readable at least 
     scene_announce(self.quietTitle.text);
 }
 
-// The progress screen for CarPlay without Siri (button, Shortcuts action,
-// cyanide://carplay).
+// The progress screen for CarPlay without Siri (button, Shortcuts action).
 - (void)beginCarPlayCover {
     if (!self.quietCover) [self buildQuietCover];
     self.quietRun++;
@@ -759,7 +698,7 @@ static const double kQuietMinPhase = 0.35;   // a phase stays readable at least 
     [self.quietProgress setProgress:1.0f animated:YES];
 }
 
-// A quiet shortcut link arriving before the scene is active: put up the
+// A quiet request arriving before the scene is active: put up the
 // progress screen right away, so Cyanide's normal UI doesn't flash first.
 - (void)coverEarlyForURL:(NSURL *)url {
     if (self.actionInProgress) return;   // the running request owns the screen
@@ -793,9 +732,8 @@ static const double kQuietMinPhase = 0.35;   // a phase stays readable at least 
     [self handleActionURL:url completion:nil coldLaunched:NO];
 }
 
-// cyanide://respring and cyanide://reboot (links, the Shortcuts actions and
-// the Control Center buttons). Nothing to return to afterwards: SpringBoard
-// or the whole device restarts.
+// cyanide://respring and cyanide://reboot (the Shortcuts actions). Nothing to
+// return to afterwards: SpringBoard or the whole device restarts.
 - (void)handlePowerURL:(NSURL *)url completion:(CYLocationRequestCompletion)requester {
     BOOL reboot = [url.host.lowercaseString isEqualToString:@"reboot"];
     NSString *title = reboot ? @"Reboot" : @"Respring";
@@ -827,9 +765,9 @@ static const double kQuietMinPhase = 0.35;   // a phase stays readable at least 
     });
 }
 
-// cyanide://carplay (the Control Center button and the Shortcuts action use
-// it too): lifts the CarPlay Siri lock-out, then goes back Home when the
-// request brought Cyanide to the front.
+// cyanide://carplay (the Control Center button and the Shortcuts action):
+// lifts the CarPlay Siri lock-out, then goes back Home when the request
+// brought Cyanide to the front.
 - (void)handleCarPlayURL:(NSURL *)url completion:(CYLocationRequestCompletion)requester
           broughtToFront:(BOOL)broughtToFront {
     if (self.actionInProgress) {
@@ -1194,7 +1132,6 @@ static const double kQuietMinPhase = 0.35;   // a phase stays readable at least 
     cyanide_launch_trace("sceneDidBecomeActive: entry");
     [self selectInitialTabIfNeeded];
     settings_application_did_become_active();
-    [self showBlockedLinkNoticeIfNeeded];
 
     // Hidden iOS 27 validation hook. `devicectl device process launch` can
     // pass -TerminusSelfTest YES (and -TerminusRemoteCallSelfTest YES); the

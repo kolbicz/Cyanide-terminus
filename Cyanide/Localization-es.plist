@@ -107,8 +107,6 @@
 		<string>Inspecciona procesos sin acceso al kernel</string>
 		<key>Invalid request.</key>
 		<string>Solicitud no válida.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Otra solicitud de localización llegó antes.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Una solicitud de localización más reciente reemplazó a esta.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ El guardado se detiene con un respring o un reinicio y vuelve a empezar con la s
 		<string>Localización</string>
 		<key>Location Services Link</key>
 		<string>Enlace de localización</string>
-		<key>Location Services links</key>
-		<string>Enlaces de localización</string>
 		<key>Location Services Off</key>
 		<string>Localización desactivada</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ El guardado se detiene con un respring o un reinicio y vuelve a empezar con la s
 		<string>Resistencia</string>
 		<key>Respring</key>
 		<string>Reiniciar SpringBoard</string>
-		<key>Respring and reboot links</key>
-		<string>Enlaces para reiniciar SpringBoard o el dispositivo</string>
 		<key>Respring?</key>
 		<string>¿Reiniciar SpringBoard?</string>
 		<key>Restart Cyanide to apply the new language.</key>

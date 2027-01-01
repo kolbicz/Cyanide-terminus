@@ -107,8 +107,6 @@
 		<string>Xem tiến trình không cần quyền truy cập kernel</string>
 		<key>Invalid request.</key>
 		<string>Yêu cầu không hợp lệ.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Một yêu cầu Dịch vụ định vị khác đã đến trước.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Một yêu cầu Dịch vụ định vị mới hơn đã thay thế yêu cầu này.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ Việc lưu dừng lại khi respring hoặc khởi động lại và bắt đ�
 		<string>Dịch vụ định vị</string>
 		<key>Location Services Link</key>
 		<string>Liên kết Dịch vụ định vị</string>
-		<key>Location Services links</key>
-		<string>Liên kết Dịch vụ định vị</string>
 		<key>Location Services Off</key>
 		<string>Dịch vụ định vị đã tắt</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ Việc lưu dừng lại khi respring hoặc khởi động lại và bắt đ�
 		<string>Lực cản</string>
 		<key>Respring</key>
 		<string>Khởi động lại SpringBoard</string>
-		<key>Respring and reboot links</key>
-		<string>Liên kết khởi động lại SpringBoard và thiết bị</string>
 		<key>Respring?</key>
 		<string>Khởi động lại SpringBoard?</string>
 		<key>Restart Cyanide to apply the new language.</key>

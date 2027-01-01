@@ -21,11 +21,12 @@ void scene_forget_switcher_card(NSString *sessionID, const char *why);
 
 @property (strong, nonatomic) UIWindow * window;
 
-// A shortcut, a link or a control asked for something that waits or runs, or
+// A shortcut or a control asked for something that waits or runs, or
 // whose cover is still up.
 @property (class, nonatomic, readonly) BOOL cy_hasRequest;
 
-// Runs a cyanide://location-services URL for the Control Center toggle.
+// Runs a request from a Shortcuts action or control, written as a cyanide:// URL.
+// Internal only: Cyanide registers no URL scheme.
 + (void)cy_runLocationURL:(NSURL *)url completion:(CYLocationRequestCompletion)completion;
 
 @end

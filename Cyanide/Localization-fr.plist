@@ -107,8 +107,6 @@
 		<string>Inspecter les processus sans accès au noyau</string>
 		<key>Invalid request.</key>
 		<string>Demande non valide.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Une autre demande pour les services de localisation est arrivée avant.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Une demande plus récente pour les services de localisation a remplacé celle-ci.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -755,8 +753,6 @@ L’enregistrement s’arrête avec un respring ou un redémarrage et reprend à
 		<string>Services de localisation</string>
 		<key>Location Services Link</key>
 		<string>Lien du service de localisation</string>
-		<key>Location Services links</key>
-		<string>Liens des services de localisation</string>
 		<key>Location Services Off</key>
 		<string>Service de localisation désactivé</string>
 		<key>Location Services On</key>
@@ -915,8 +911,6 @@ L’enregistrement s’arrête avec un respring ou un redémarrage et reprend à
 		<string>Résistance</string>
 		<key>Respring</key>
 		<string>Respring</string>
-		<key>Respring and reboot links</key>
-		<string>Liens Respring et redémarrage</string>
 		<key>Respring?</key>
 		<string>Respring ?</string>
 		<key>Restart Cyanide to apply the new language.</key>

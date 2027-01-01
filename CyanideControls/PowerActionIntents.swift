@@ -5,10 +5,9 @@
 //  Respring, Reboot and CarPlay actions for Shortcuts, Siri and the Action
 //  button; CarPlay also for its Control Center button. Compiled into both the
 //  extension and the app: with openAppWhenRun, iOS opens Cyanide and runs
-//  perform() there, which hands the request to the same handler as the
-//  cyanide://respring and cyanide://reboot links. Unlike those links, these
-//  need no setting: iOS only runs them for the user's own shortcuts and
-//  controls.
+//  perform() there, which hands the request to SceneDelegate as a cyanide://
+//  URL. That stays inside the app: no URL scheme is registered with iOS, so
+//  other apps can neither look for it nor open it.
 //
 
 import AppIntents

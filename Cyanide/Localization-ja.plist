@@ -107,8 +107,6 @@
 		<string>カーネルアクセスなしでプロセスを確認</string>
 		<key>Invalid request.</key>
 		<string>無効なリクエストです。</string>
-		<key>Another Location Services request came first.</key>
-		<string>別の位置情報サービスのリクエストが先に届きました。</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>新しい位置情報サービスのリクエストに置き換えられました。</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ respringや再起動の後にアイコンが動いていたら、ほかのもの
 		<string>位置情報サービス</string>
 		<key>Location Services Link</key>
 		<string>位置情報サービスのリンク</string>
-		<key>Location Services links</key>
-		<string>位置情報サービスのリンク</string>
 		<key>Location Services Off</key>
 		<string>位置情報サービスはオフです</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ respringや再起動の後にアイコンが動いていたら、ほかのもの
 		<string>抵抗</string>
 		<key>Respring</key>
 		<string>SpringBoardを再起動</string>
-		<key>Respring and reboot links</key>
-		<string>SpringBoardやデバイスを再起動するリンク</string>
 		<key>Respring?</key>
 		<string>SpringBoardを再起動しますか？</string>
 		<key>Restart Cyanide to apply the new language.</key>

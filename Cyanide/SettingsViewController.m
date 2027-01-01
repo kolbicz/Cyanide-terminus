@@ -5320,9 +5320,8 @@ static void settings_show_rebooting_cover(UIViewController *host)
     });
 }
 
-// Respring or reboot without a confirmation, for the cyanide://respring and
-// cyanide://reboot links, the Shortcuts actions and the Control Center
-// buttons. Same cleanup as the Settings rows. Completion on the main queue,
+// Respring or reboot without a confirmation, for the Shortcuts actions and the
+// Control Center buttons. Same cleanup as the Settings rows. Completion on the main queue,
 // once the respring or reboot is under way (or refused).
 void settings_power_action_async(BOOL reboot, UIViewController *host,
                                  SettingsProgressBlock progress,
@@ -5345,7 +5344,7 @@ void settings_power_action_async(BOOL reboot, UIViewController *host,
             finish(NO, @"Another Cyanide action is still running. Try again in a moment.");
             return;
         }
-        log_user("%s Requested from a link, shortcut or Control Center.\n", reboot ? "[REBOOT]" : "[RESPRING]");
+        log_user("%s Requested from a shortcut or Control Center.\n", reboot ? "[REBOOT]" : "[RESPRING]");
         if (reboot) {
             __sync_lock_test_and_set(&g_settings_reboot_running, 1);
         } else {
@@ -5389,8 +5388,8 @@ void settings_power_action_async(BOOL reboot, UIViewController *host,
 // The last run's CarPlay step: -1 = didn't run, else a CarPlaySiriResult.
 static volatile int g_carplay_last_result = -1;
 
-// CarPlay without Siri from the Control Center button, the Shortcuts action
-// or a cyanide://carplay link (e.g. a "When CarPlay connects" automation).
+// CarPlay without Siri from the Control Center button or the Shortcuts action
+// (e.g. a "When CarPlay connects" automation).
 // Never starts the full exploit: kernel access must already be live or
 // parked. Waits a few seconds for the CarPlay process (the automation can fire
 // before it's up), then runs Apply scoped to this tweak, which pauses live
@@ -5437,7 +5436,7 @@ void settings_carplay_unlock_async(SettingsProgressBlock progress,
         BOOL connected = NO;
         BOOL terminus = terminus_backend_target_supported();
         @try {
-            log_user("[CARPLAY] Requested from a link, shortcut or Control Center.\n");
+            log_user("[CARPLAY] Requested from a shortcut or Control Center.\n");
             step(0.1f, @"Getting kernel ready", terminus ? 25.0 : 0);
             kernelReady = settings_ensure_kexploit_for_read();
             if (!kernelReady && terminus) {
@@ -8512,8 +8511,6 @@ BOOL settings_filesystem_access_available(void)
     return YES;
 }
 
-NSString * const kSettingsLocationServicesLinksEnabled = @"LocationServicesLinksEnabled";
-NSString * const kSettingsPowerLinksEnabled = @"PowerLinksEnabled";
 NSString * const kSettingsFullExploitRequiredMessage =
     @"No saved kernel access — this needs a full exploit run first.";
 
@@ -11296,8 +11293,6 @@ void settings_register_defaults(void)
         kSettingsRunAutoRetry: @NO,
         kRepoSourcesEnabledKey: @YES,
         kHomeShowsGetStarted: @YES,
-        kSettingsLocationServicesLinksEnabled: @NO,
-        kSettingsPowerLinksEnabled: @NO,
         kSettingsRunAutoRetryMaxAttempts: @8,
         kRemoteCallControlledPanicOnWedge: @NO,
 
@@ -18205,10 +18200,6 @@ static NSUInteger settings_tab_index_for_title(UITabBarController *tab, NSString
         @{ @"kind": @"settlemode", @"key": kSettingsRemoteSettleMode, @"title": @"Tweak apply speed" },
         @{ @"key": kSettingsVerboseLoggingEnabled, @"title": @"Verbose logging",
            @"subtitle": @"Logs the full RemoteCall internals for every exploit run, tweak apply and Process Viewer action. Off keeps the log readable; turn it on before reproducing an issue, then share the log." },
-        @{ @"key": kSettingsLocationServicesLinksEnabled, @"title": @"Location Services links",
-           @"subtitle": @"Lets cyanide://location-services links turn Location Services on or off. Any app can open these links without asking, so this is off by default. The Control Center toggle and the Shortcuts action work without it." },
-        @{ @"key": kSettingsPowerLinksEnabled, @"title": @"Respring and reboot links",
-           @"subtitle": @"Lets cyanide://respring and cyanide://reboot links (for example Open URL in Shortcuts) respring or reboot the device. Any app can open these links without asking, so this is off by default. The Control Center buttons and the Shortcuts actions work without it." },
         @{ @"key": kRepoSourcesEnabledKey,      @"title": @"Repo sources",
            @"subtitle": @"Off hides the Sources tab and repo packages, stops refreshing sources, and skips repo tweaks when applying (running ones are stopped). Local QuickLoader .js files still work." },
         @{ @"key": kHomeShowsGetStarted,        @"title": @"Show Get Started",
@@ -19844,8 +19835,8 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
                @"Tap it while the car is connected and shows \"CarPlay Not Available\". "
                @"CarPlay is then kept running after you disconnect, so the next connections should work too, until the device restarts. "
                @"If the message comes back, tap it again. "
-               @"The CarPlay button in Control Center, the Shortcuts action (e.g. a \"When CarPlay "
-               @"connects\" automation) and cyanide://carplay do the same. Nothing is installed. "
+               @"The CarPlay button in Control Center and the Shortcuts action (e.g. a \"When CarPlay "
+               @"connects\" automation) do the same. Nothing is installed. "
                @"Needs kernel access from an earlier Run.");
     }
     if (s == SectionSupervision) {

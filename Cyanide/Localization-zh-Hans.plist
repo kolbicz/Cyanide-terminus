@@ -1759,8 +1759,6 @@ Apple 已在 iOS 27.3 中修复了 Cyanide 所依赖的 Apple 神经网络引擎
 		<string>无需内核访问即可查看进程</string>
 		<key>Invalid request.</key>
 		<string>请求无效。</string>
-		<key>Another Location Services request came first.</key>
-		<string>已有另一个定位服务请求在先。</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>此请求已由更新的定位服务请求取代。</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -2551,8 +2549,6 @@ Applied in memory: after a respring or restart, also one from these buttons, the
 		<string>定位服务</string>
 		<key>Location Services Link</key>
 		<string>定位服务链接</string>
-		<key>Location Services links</key>
-		<string>定位服务链接</string>
 		<key>Location Services Off</key>
 		<string>定位服务已关闭</string>
 		<key>Location Services On</key>
@@ -2711,8 +2707,6 @@ Applied in memory: after a respring or restart, also one from these buttons, the
 		<string>阻力</string>
 		<key>Respring</key>
 		<string>注销</string>
-		<key>Respring and reboot links</key>
-		<string>注销和重启链接</string>
 		<key>Respring?</key>
 		<string>要注销吗？</string>
 		<key>Restart Cyanide to apply the new language.</key>
@@ -4110,14 +4104,14 @@ Pick a level in the Settings tab.</key>
 		<string>关闭 Siri 时也能使用 CarPlay 车载</string>
 		<key>Since iOS 18, CarPlay shows "CarPlay Not Available — To use CarPlay, enable Siri" while Siri is off. That screen is drawn by the iPhone itself; this lifts it, and Siri stays off.
 
-This is a manual tool, not a queued package. Do it while the car is connected: tap Lift CarPlay Lock-out under Open Controls, use the "CarPlay" Control Center button, the "CarPlay without Siri" Shortcuts action (e.g. in a "When CarPlay connects" automation, set to run immediately), or a cyanide://carplay link. It needs kernel access from an earlier Run; without a car connected it does nothing.
+This is a manual tool, not a queued package. Do it while the car is connected: tap Lift CarPlay Lock-out under Open Controls, use the "CarPlay" Control Center button, or the "CarPlay without Siri" Shortcuts action (e.g. in a "When CarPlay connects" automation, set to run immediately). It needs kernel access from an earlier Run; without a car connected it does nothing.
 
 CarPlay is then kept running after you disconnect, so the next connections should work too, until the device restarts. This part is new and not tested in a car yet. If the message comes back, do it again.
 
 The car's voice button does nothing while Siri is off. Not tested in many cars yet: if it doesn't work, send the Log right after applying.</key>
 		<string>从 iOS 18 起，如果 Siri 处于关闭状态，CarPlay 车载会显示“CarPlay 不可用：若要使用 CarPlay，请启用 Siri”。该画面由 iPhone 自身绘制；此工具会解除这一限制，Siri 则保持关闭。
 
-这是手动工具，不是加入队列的软件包。请在车辆已连接时操作：在“打开控制项”中轻点“解除 CarPlay 车载限制”、使用控制中心的“CarPlay”按钮、使用“无需 Siri 使用 CarPlay 车载”快捷指令操作（例如放入设为立即运行的“连接 CarPlay 时”自动化），或打开 cyanide://carplay 链接。它需要之前某次运行获得的内核访问权限；未连接车辆时不会执行任何操作。
+这是手动工具，不是加入队列的软件包。请在车辆已连接时操作：在“打开控制项”中轻点“解除 CarPlay 车载限制”、使用控制中心的“CarPlay”按钮，或使用“无需 Siri 使用 CarPlay 车载”快捷指令操作（例如放入设为立即运行的“连接 CarPlay 时”自动化）。它需要之前某次运行获得的内核访问权限；未连接车辆时不会执行任何操作。
 
 之后断开连接时，CarPlay 车载会继续运行，因此在设备重启之前，后续连接应该也能使用。这部分是新功能，尚未在车上测试。如果该提示再次出现，请重新操作一次。
 
@@ -5204,12 +5198,6 @@ user %.3f s · system %.3f s</key>
 		<string>解压目标位置已不为空，因此拒绝将其清空。</string>
 		<key>The extracted archive could not be committed.</key>
 		<string>无法完成解压归档的写入。</string>
-		<key>Respring / Reboot Link</key>
-		<string>注销/重启链接</string>
-		<key>A link asked Cyanide to respring or reboot. These links are off, so nothing happened. Use the Control Center buttons or the Shortcuts actions instead, or turn on Settings → Launch Options → Respring and reboot links.</key>
-		<string>有链接请求 Cyanide 注销或重启。这类链接已关闭，因此未执行任何操作。请改用控制中心按钮或快捷指令操作，或者开启“设置”→“启动选项”→“注销和重启链接”。</string>
-		<key>A link asked Cyanide to change Location Services. Links are off, so nothing was changed. Use the Control Center toggle or the Shortcuts action instead, or turn on Settings → Launch Options → Location Services links.</key>
-		<string>有链接请求 Cyanide 更改定位服务。这类链接已关闭，因此未作任何更改。请改用控制中心开关或快捷指令操作，或者开启“设置”→“启动选项”→“定位服务链接”。</string>
 		<key>Unsupported link.</key>
 		<string>不支持的链接。</string>
 		<key>No change needed</key>
@@ -5832,10 +5820,6 @@ Use Nominal for daily use, then raise it only when you want stronger throttling.
 		<string>用于诊断。注入卡死时，卡住的系统进程线程会让设备在约 2 分钟内被硬件看门狗重置，而且可能不留下任何崩溃日志。开启后会改为先写入日志，再通过内核读写立即触发内核崩溃：设备会马上重启，并且一定会生成带有 CYANIDE 特征地址 0x4359414e494445xx 的 panic-full 日志。关闭则沿用标准的“中止并重启”流程。</string>
 		<key>Logs the full RemoteCall internals for every exploit run, tweak apply and Process Viewer action. Off keeps the log readable; turn it on before reproducing an issue, then share the log.</key>
 		<string>记录每次运行漏洞利用、应用插件和使用进程查看器时 RemoteCall 的全部内部细节。关闭时日志更易读；请在复现问题之前开启，然后共享日志。</string>
-		<key>Lets cyanide://location-services links turn Location Services on or off. Any app can open these links without asking, so this is off by default. The Control Center toggle and the Shortcuts action work without it.</key>
-		<string>允许通过 cyanide://location-services 链接开启或关闭定位服务。任何 App 都可以不经询问直接打开这类链接，因此默认关闭。控制中心开关和快捷指令操作不依赖此选项。</string>
-		<key>Lets cyanide://respring and cyanide://reboot links (for example Open URL in Shortcuts) respring or reboot the device. Any app can open these links without asking, so this is off by default. The Control Center buttons and the Shortcuts actions work without it.</key>
-		<string>允许通过 cyanide://respring 和 cyanide://reboot 链接（例如快捷指令中的“打开 URL”）注销或重启设备。任何 App 都可以不经询问直接打开这类链接，因此默认关闭。控制中心按钮和快捷指令操作不依赖此选项。</string>
 		<key>Off hides the Sources tab and repo packages, stops refreshing sources, and skips repo tweaks when applying (running ones are stopped). Local QuickLoader .js files still work.</key>
 		<string>关闭后会隐藏“软件源”标签页和软件源中的软件包、停止刷新软件源，并在应用插件时跳过来自软件源的插件（正在运行的会停止）。本地的 QuickLoader .js 文件仍可使用。</string>
 		<key>With saved kernel access, activating or deactivating a tweak in the Installer applies just that tweak at once instead of adding it to the queue. Without kernel access, and for OTA, Hide Home Bar and repo tweaks, the queue works as before.</key>
@@ -6012,8 +5996,8 @@ Set up in SpringBoard's memory by a run: it then works for every launch of the a
 		<string>所选 App 退出后，SpringBoard 会移除它的 App 切换器卡片，效果等同于你手动上滑移除。适用于你选择的任何 App，进程一结束就会生效，无论是自行退出、崩溃还是被 iOS 关闭。仅在后台的 App 会保留卡片。有些 App 会打开另一个 App 然后自行退出，每次都留下一张空卡片，这时此功能尤其有用。
 
 运行一次即可在 SpringBoard 的内存中完成设置，之后每次打开该 App 都有效，直到下次注销。</string>
-		<key>Lifts CarPlay's "enable Siri" lock-out while Siri stays off. Tap it while the car is connected and shows "CarPlay Not Available". CarPlay is then kept running after you disconnect, so the next connections should work too, until the device restarts. If the message comes back, tap it again. The CarPlay button in Control Center, the Shortcuts action (e.g. a "When CarPlay connects" automation) and cyanide://carplay do the same. Nothing is installed. Needs kernel access from an earlier Run.</key>
-		<string>在 Siri 保持关闭的情况下，解除 CarPlay 车载“需启用 Siri”的限制。请在已连接车辆且车载屏幕显示“CarPlay 不可用”时轻点。之后断开连接时，CarPlay 车载会继续运行，因此在设备重启之前，后续连接应该也能使用。如果该提示再次出现，请再次轻点。控制中心的 CarPlay 按钮、快捷指令操作（例如“连接 CarPlay 时”自动化）和 cyanide://carplay 的效果相同。不会安装任何内容。需要之前某次运行获得的内核访问权限。</string>
+		<key>Lifts CarPlay's "enable Siri" lock-out while Siri stays off. Tap it while the car is connected and shows "CarPlay Not Available". CarPlay is then kept running after you disconnect, so the next connections should work too, until the device restarts. If the message comes back, tap it again. The CarPlay button in Control Center and the Shortcuts action (e.g. a "When CarPlay connects" automation) do the same. Nothing is installed. Needs kernel access from an earlier Run.</key>
+		<string>在 Siri 保持关闭的情况下，解除 CarPlay 车载“需启用 Siri”的限制。请在已连接车辆且车载屏幕显示“CarPlay 不可用”时轻点。之后断开连接时，CarPlay 车载会继续运行，因此在设备重启之前，后续连接应该也能使用。如果该提示再次出现，请再次轻点。控制中心的 CarPlay 按钮和快捷指令操作（例如“连接 CarPlay 时”自动化）的效果相同。不会安装任何内容。需要之前某次运行获得的内核访问权限。</string>
 		<key>Bluetooth, Wi-Fi, Location, Email and Message automations always show "Running your automation", and Shortcuts isn't listed in Settings › Notifications, so it can't be turned off there. Hide Automation Banners turns Shortcuts' notifications off, as that switch would; the automations still run. Like OTA Updates this is a manual action with no Run or Apply step: iOS saves the setting, so it stays after respring and reboot. It also hides Shortcuts' other notifications ("Notify When Run", errors). Show Automation Banners turns them back on. Run the chain at least once first so kernel access is active.</key>
 		<string>由蓝牙、Wi-Fi、位置、电子邮件和信息触发的自动化总会显示“正在运行你的自动化”，而“设置 › 通知”中没有列出“快捷指令”，因此无法在那里关闭。“隐藏自动化横幅”会关闭快捷指令的通知，效果与该开关相同；自动化仍会照常运行。与“OTA 更新”一样，这是手动操作，无需运行或应用：iOS 会保存此设置，注销和重启后依然有效。此操作也会隐藏快捷指令的其他通知（“运行时通知”和错误提示）。“显示自动化横幅”可重新开启通知。请先至少运行一次漏洞利用链，以获得内核访问权限。</string>
 		<key>Replaces the sounds iOS plays when a call recording starts and stops with silent ones. The change is written right away and stays after respring and reboot, though it may need one of them to take effect. Cyanide saves the originals in its own storage first; tap Restore Original Sounds before removing Cyanide, because the saved originals go with it.

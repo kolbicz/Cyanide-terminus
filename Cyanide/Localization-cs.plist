@@ -107,8 +107,6 @@
 		<string>Prohlížet procesy bez přístupu k jádru</string>
 		<key>Invalid request.</key>
 		<string>Neplatný požadavek.</string>
-		<key>Another Location Services request came first.</key>
-		<string>Jiný požadavek služeb určení polohy přišel jako první.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>Tento požadavek služeb určení polohy nahradil novější.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -755,8 +753,6 @@ Ukládání končí respringem nebo restartem a znovu začne při dalším spuš
 		<string>Služby určení polohy</string>
 		<key>Location Services Link</key>
 		<string>Odkaz na služby určení polohy</string>
-		<key>Location Services links</key>
-		<string>Odkazy na služby určení polohy</string>
 		<key>Location Services Off</key>
 		<string>Služby určení polohy vypnuty</string>
 		<key>Location Services On</key>
@@ -915,8 +911,6 @@ Ukládání končí respringem nebo restartem a znovu začne při dalším spuš
 		<string>Odpor</string>
 		<key>Respring</key>
 		<string>Respring</string>
-		<key>Respring and reboot links</key>
-		<string>Odkazy pro respring a restart</string>
 		<key>Respring?</key>
 		<string>Respring?</string>
 		<key>Restart Cyanide to apply the new language.</key>

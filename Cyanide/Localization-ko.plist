@@ -107,8 +107,6 @@
 		<string>커널 접근 없이 프로세스 확인</string>
 		<key>Invalid request.</key>
 		<string>잘못된 요청입니다.</string>
-		<key>Another Location Services request came first.</key>
-		<string>다른 위치 서비스 요청이 먼저 도착했습니다.</string>
 		<key>A newer Location Services request replaced this one.</key>
 		<string>더 새로운 위치 서비스 요청이 이 요청을 대체했습니다.</string>
 		<key>Crash logs can only be read with kernel access. Tap here to run Terminus.</key>
@@ -757,8 +755,6 @@ respring이나 재시동 후 아이콘이 옮겨졌다면 다른 것을 적용�
 		<string>위치 서비스</string>
 		<key>Location Services Link</key>
 		<string>위치 서비스 링크</string>
-		<key>Location Services links</key>
-		<string>위치 서비스 링크</string>
 		<key>Location Services Off</key>
 		<string>위치 서비스 꺼짐</string>
 		<key>Location Services On</key>
@@ -917,8 +913,6 @@ respring이나 재시동 후 아이콘이 옮겨졌다면 다른 것을 적용�
 		<string>저항</string>
 		<key>Respring</key>
 		<string>SpringBoard 재시동</string>
-		<key>Respring and reboot links</key>
-		<string>SpringBoard 및 기기 재시동 링크</string>
 		<key>Respring?</key>
 		<string>SpringBoard를 재시동할까요?</string>
 		<key>Restart Cyanide to apply the new language.</key>
