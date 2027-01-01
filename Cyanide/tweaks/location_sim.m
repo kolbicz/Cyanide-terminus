@@ -239,13 +239,13 @@ static void (^locationsim_duo_logger(void))(NSString *)
     return ^(NSString *line) { locationsim_duo_log_line(line); };
 }
 
-// iOS 27 Duo: start the app in the background through FrontBoard's "activate
-// suspended" (the call App Decrypt uses). SBSLaunchApplicationWithIdentifier
-// would bring the app to the foreground and push Cyanide into the background,
-// where its kernel access is torn down; it may also block SpringBoard's held
-// main thread while the launch waits for that same run loop. With the
-// suspended start Cyanide stays in front, and the session ends right after
-// the request so the SpringBoard run loop is free to finish the launch.
+// iOS 27 Duo: open an app through FrontBoard's FBSSystemService from a
+// SpringBoard Duo session, the call App Decrypt uses. `suspended` selects
+// FrontBoard's "activate suspended" option: a suspended launch leaves the app
+// frozen in memory, its main thread never takes the injected guard, so the
+// location host is opened with suspended=false to the front instead. The
+// session ends right after the request; SpringBoard's run loop, free again,
+// finishes the activation.
 static bool locationsim_launch_app_duo(const char *bundleIdentifier,
                                        const char *label,
                                        bool suspended)
@@ -984,7 +984,9 @@ bool locationsim_apply_static(const LocationSimConfig *config)
         for (size_t i = 0; kLocSimDuoHosts[i]; i++) {
             const char *host = kLocSimDuoHosts[i];
             if (strcmp(host, "Maps") == 0 && !locationsim_duo_launch_maps()) {
-                locationsim_trace("[LOCSIM] Maps could not be started in the background");
+                locationsim_trace("[LOCSIM] Maps could not be brought to the front; "
+                                  "not connecting (a failed session would need a restart)");
+                return false;
             }
             LocationSimConfig hostConfig = *config;
             hostConfig.hostProcess = host;
@@ -1096,7 +1098,9 @@ bool locationsim_stop(const char *hostProcess, bool launchHost)
         for (size_t i = 0; kLocSimDuoHosts[i]; i++) {
             const char *host = kLocSimDuoHosts[i];
             if (strcmp(host, "Maps") == 0 && !locationsim_duo_launch_maps()) {
-                locationsim_trace("[LOCSIM] Maps could not be started for the restore");
+                locationsim_trace("[LOCSIM] Maps could not be brought to the front for the "
+                                  "restore; not connecting (a failed session would need a restart)");
+                return false;
             }
             bool ok = locationsim_stop_in_host(host, false, 0);
             locationsim_trace("[LOCSIM] duo stop host %s result=%s",
