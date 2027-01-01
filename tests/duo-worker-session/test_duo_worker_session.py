@@ -531,6 +531,10 @@ int main(void) { @autoreleasepool {
             self.assertEqual(run(call * 50), [])
             # A wait or a failure also says what came right before it.
             self.assertEqual(run(call + [wait, bad] + call), [call[-1], wait, bad])
+            # BEGIN must be persisted immediately (plus the preceding hidden
+            # line): if the next kernel read panics, neither is lost (#460).
+            begin = "RC DUO BEGIN target=SpringBoard slide=0x0000000040000000"
+            self.assertEqual(run(call + [begin] + call), [call[-1], begin])
 
     def test_source_wiring_and_no_fd_leaks(self):
         # Worker lifecycle events reach log_write through printf in selftest.
