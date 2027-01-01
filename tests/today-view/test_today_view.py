@@ -11,7 +11,11 @@ names = re.findall(r'@"(\w+)"', re.search(r"kDSTweakNames\[DSTweakCount\] = \{(.
 assert ids.index("DSTweakTodayView") == names.index("todayview")
 line = re.search(r'printf\("(\[DST\] apply [^"]*)",(.*?)\);', S, re.S); assert line[1].count("%d") == line[2].count(",") + 1
 # Cylinder: after a run, and after the switch in Settings was turned on or off.
-assert S.count("if (springboard_tweak_today_view_moved_pages()) settings_refit_cylinder(d);") == 2
+moved = S.split("if (springboard_tweak_today_view_moved_pages()) {")[1:]
+assert len(moved) == 2
+for block in moved:
+    block = block[:block.index("}")]
+    assert "settings_refit_cylinder(d);" in block and "settings_refit_foldfx(d);" in block
 assert "restoreLayoutExtras || pagesMoved) &&\n                               !settings_refit_cylinder(d)" in S
 def fn(sig):
     i = M.index("\n" + sig); return M[i:M.index("\n}\n", i) + 3]

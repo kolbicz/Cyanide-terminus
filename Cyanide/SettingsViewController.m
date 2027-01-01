@@ -67,11 +67,13 @@
 #import "tweaks/switcher_autoclose.h"
 #import "tweaks/carrier_alias.h"
 #import "tweaks/cylinder.h"
+#import "tweaks/foldfx.h"
 #import "tweaks/circleicons.h"
 #import "tweaks/dock_recents.h"
 #import "tweaks/icon_layout_backup.h"
 #import "CarrierAliasViewController.h"
 #import "CylinderEffectsViewController.h"
+#import "FoldEffectsViewController.h"
 #import "AppPickerViewController.h"
 #import "tweaks/hide_home_bar.h"
 #import "tweaks/QuickLoader.h"
@@ -650,6 +652,9 @@ NSString * const kSettingsCarrierAliasEnabled = @"CarrierAliasEnabled";
 NSString * const kSettingsCarrierAliasRules = @"CarrierAliasRules";
 NSString * const kSettingsCylinderEnabled = @"CylinderEnabled";
 NSString * const kSettingsCylinderEffect = @"CylinderEffect";
+NSString * const kSettingsFoldFXEnabled = @"FoldFXEnabled";
+NSString * const kSettingsFoldFXEffect = @"FoldFXEffect";
+NSString * const kSettingsFoldFXKeepSystem = @"FoldFXKeepSystem";
 NSString * const kSettingsCircleIconsEnabled = @"CircleIconsEnabled";
 NSString * const kSettingsIconLayoutBackupEnabled = @"IconLayoutBackupEnabled";
 // What the files in SpringBoard's folder are known to hold (see icon_layout_backup.m).
@@ -1196,6 +1201,15 @@ static bool settings_stop_cylinder_registered(BOOL springboardWillDie)
     return cylinder_stop_in_session();
 }
 
+static bool settings_stop_foldfx_registered(BOOL springboardWillDie)
+{
+    if (springboardWillDie) {
+        foldfx_forget_remote_state();
+        return false;
+    }
+    return foldfx_stop_in_session();
+}
+
 static bool settings_stop_circleicons_registered(BOOL springboardWillDie)
 {
     return springboardWillDie ? false : circleicons_stop_in_session();
@@ -1347,6 +1361,7 @@ static void settings_each_springboard_cleanup_entry(void (^block)(const Settings
         { kSettingsCarrierAliasEnabled, "Carrier Alias", NULL, settings_stop_carrieralias_registered, carrieralias_forget_remote_state, NULL, NO, NO },
         // BOTH NO: it runs in SpringBoard on its own.
         { kSettingsCylinderEnabled, "Cylinder", NULL, settings_stop_cylinder_registered, cylinder_forget_remote_state, NULL, NO, NO },
+        { kSettingsFoldFXEnabled, "PlsDontCrack", NULL, settings_stop_foldfx_registered, foldfx_forget_remote_state, NULL, NO, NO },
         { kSettingsCircleIconsEnabled, "Circle Icons", NULL, settings_stop_circleicons_registered, NULL, NULL, NO, NO },
         // BOTH NO: an observer that lives in SpringBoard on its own.
         { kSettingsIconLayoutBackupEnabled, "Icon Layout Backup", NULL, settings_stop_iconlayout_registered, NULL, NULL, NO, NO },
@@ -1682,6 +1697,7 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsSwitcherAutoCloseEnabled,
             kSettingsCarrierAliasEnabled,
             kSettingsCylinderEnabled,
+            kSettingsFoldFXEnabled,
             kSettingsCircleIconsEnabled,
             kSettingsIconLayoutBackupEnabled,
             kSettingsSnowBoardLiteEnabled,
@@ -9473,11 +9489,23 @@ static BOOL settings_key_is_cylinder(NSString *key)
     return [key isEqualToString:kSettingsCylinderEnabled] || [key isEqualToString:kSettingsCylinderEffect];
 }
 
+static BOOL settings_key_is_foldfx(NSString *key)
+{
+    return [@[kSettingsFoldFXEnabled, kSettingsFoldFXEffect, kSettingsFoldFXKeepSystem] containsObject:key];
+}
+
 // It runs in SpringBoard on its own, so one apply is all there is to it.
 static bool settings_apply_cylinder(NSUserDefaults *d)
 {
     bool ok = cylinder_apply_in_session([d stringForKey:kSettingsCylinderEffect]);
     settings_mark_tweak_applied(kSettingsCylinderEnabled, ok && [d boolForKey:kSettingsCylinderEnabled]);
+    return ok;
+}
+
+static bool settings_apply_foldfx(NSUserDefaults *d)
+{
+    bool ok = foldfx_apply_in_session([d stringForKey:kSettingsFoldFXEffect], ![d boolForKey:kSettingsFoldFXKeepSystem]);
+    settings_mark_tweak_applied(kSettingsFoldFXEnabled, ok && [d boolForKey:kSettingsFoldFXEnabled]);
     return ok;
 }
 
@@ -9524,6 +9552,14 @@ static bool settings_refit_cylinder(NSUserDefaults *d)
     if (![d boolForKey:kSettingsCylinderEnabled] || !settings_tweak_is_applied(kSettingsCylinderEnabled)) return true;
     bool ok = settings_apply_cylinder(d);
     printf("[SETTINGS] Cylinder fitted to the new layout result=%d\n", ok);
+    return ok;
+}
+
+static bool settings_refit_foldfx(NSUserDefaults *d)
+{
+    if (![d boolForKey:kSettingsFoldFXEnabled] || !settings_tweak_is_applied(kSettingsFoldFXEnabled)) return true;
+    bool ok = settings_apply_foldfx(d);
+    printf("[SETTINGS] PlsDontCrack fitted to the new layout result=%d\n", ok);
     return ok;
 }
 
@@ -10166,6 +10202,23 @@ static void settings_schedule_live_apply_for_key(NSString *key)
         return;
     }
 
+    if (settings_key_is_foldfx(key)) {
+        // Off, or changed: not what SpringBoard has now.
+        settings_mark_tweak_applied(kSettingsFoldFXEnabled, NO);
+        settings_notify_package_queue_changed_async();
+        if (!g_springboard_rc_ready) return;
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{
+            @synchronized (settings_rc_lock()) {
+                if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
+                const BOOL on = [d boolForKey:kSettingsFoldFXEnabled];
+                bool ok = on ? settings_apply_foldfx(d) : foldfx_stop_in_session();
+                printf("[SETTINGS] live PlsDontCrack %s result=%d\n", on ? "apply" : "stop", ok);
+            }
+            settings_notify_package_queue_changed_async();
+        });
+        return;
+    }
+
     if ([key isEqualToString:kSettingsCircleIconsEnabled] || [key isEqualToString:kSettingsCircleIconsRoundness]) {
         // Off, or changed: not what SpringBoard has now.
         settings_mark_tweak_applied(kSettingsCircleIconsEnabled, NO);
@@ -10489,7 +10542,10 @@ static void settings_schedule_live_apply_for_key(NSString *key)
                 @synchronized (settings_rc_lock()) {
                     if (settings_cleanup_in_progress() || !g_springboard_rc_ready) return;
                     settings_undo_disabled_springboard_tweaks_locked(d, onlyKeys);
-                    if (springboard_tweak_today_view_moved_pages()) settings_refit_cylinder(d);
+                    if (springboard_tweak_today_view_moved_pages()) {
+                        settings_refit_cylinder(d);
+                        settings_refit_foldfx(d);
+                    }
                 }
                 settings_notify_package_queue_changed_async();
             });
@@ -10501,7 +10557,10 @@ static void settings_schedule_live_apply_for_key(NSString *key)
                 SettingsSpringBoardTweaksResult result = settings_apply_springboard_tweaks_from_defaults_locked(d, onlyKeys);
                 bool ok = settings_springboard_tweaks_result_all_ok(result);
                 settings_mark_springboard_tweak_results(d, result, onlyKeys);
-                if (springboard_tweak_today_view_moved_pages()) settings_refit_cylinder(d);
+                if (springboard_tweak_today_view_moved_pages()) {
+                    settings_refit_cylinder(d);
+                    settings_refit_foldfx(d);
+                }
                 printf("[SETTINGS] live SpringBoard tweak results appLib=%d flyIn=%d wake=%d backlight=%d dblTap=%d drag=%d categoryOK=%d\n",
                        [d boolForKey:kSettingsDSDisableAppLibrary] ? result.disableAppLibrary : -1,
                        [d boolForKey:kSettingsDSDisableIconFlyIn] ? result.disableIconFlyIn : -1,
@@ -10620,6 +10679,7 @@ static void settings_schedule_live_apply_for_key(NSString *key)
             printf("[SETTINGS] live SBC apply result=%d\n", ok);
             settings_refit_circleicons(d);
             settings_refit_cylinder(d);
+            settings_refit_foldfx(d);
             log_user("%s SBCustomizer settings %s live through SpringBoard.\n",
                      ok ? "[OK]" : "[WARN]",
                      ok ? "applied" : "did not apply; leaving refresh pending");
@@ -10792,6 +10852,9 @@ void settings_register_defaults(void)
         kSettingsIconLayoutBackupEnabled: @NO,
         kSettingsCircleIconsRoundness: @(CIRCLE_ICONS_ROUNDNESS_MAX),
         kSettingsCylinderEffect: @"Cube",
+        kSettingsFoldFXEnabled: @NO,
+        kSettingsFoldFXEffect: @"Wings",
+        kSettingsFoldFXKeepSystem: @NO,
         kSettingsSwitcherAutoCloseBundles: @"",
         kSettingsInstallRightAway: @YES,
         // Off by default: matches the phone's own IPv4/IPv6 defaults (63) to
@@ -11049,6 +11112,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             BOOL runAutoClose = settings_enabled_tweak_should_run(d, kSettingsSwitcherAutoCloseEnabled, springBoardPendingOnly);
             BOOL runCarrierAlias = settings_enabled_tweak_should_run(d, kSettingsCarrierAliasEnabled, springBoardPendingOnly);
             BOOL runCylinder = settings_enabled_tweak_should_run(d, kSettingsCylinderEnabled, springBoardPendingOnly);
+            BOOL runFoldFX = settings_enabled_tweak_should_run(d, kSettingsFoldFXEnabled, springBoardPendingOnly);
             BOOL runCircleIcons = settings_enabled_tweak_should_run(d, kSettingsCircleIconsEnabled, springBoardPendingOnly);
             // Its switches outlive a respring, the iPad Dock doesn't.
             BOOL restoreDockRecents = !floatingDockEnabled && dockrecents_has_state();
@@ -11092,7 +11156,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                 forceSpringBoardRefresh = NO;
                 if (runCarPlaySiri) resetPowercuff = NO;
             }
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runSpringBoardTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runCircleIcons || restoreDockRecents || runIconLayout || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoSpringBoardTweaks;
+            BOOL needsSpringBoardWork = runSBTools || runSBC || runSpringBoardTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runCylinder || runFoldFX || runCircleIcons || restoreDockRecents || runIconLayout || runCarrierAlias || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoSpringBoardTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
             if (oneConnection && needsSpringBoard && runPowercuff && !settings_tweak_needs_apply(kSettingsPowercuffEnabled)) {
                 runPowercuff = NO;   // a full run; it's still in effect
@@ -11138,6 +11202,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAutoClose) total++;
             if (runCarrierAlias) total++;
             if (runCylinder) total++;
+            if (runFoldFX) total++;
             if (runCircleIcons) total++;
             if (runIconLayout) total++;
             if (restoreIconLayout) total++;
@@ -11166,6 +11231,7 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runAutoClose) [enabledTweaks addObject:@"switcher-autoclose"];
             if (runCarrierAlias) [enabledTweaks addObject:@"carrier-alias"];
             if (runCylinder) [enabledTweaks addObject:@"cylinder"];
+            if (runFoldFX) [enabledTweaks addObject:@"plsdontcrack"];
             if (runCircleIcons) [enabledTweaks addObject:@"circle icons"];
             if (runIconLayout) [enabledTweaks addObject:restoreIconLayout ? @"icon-layout-restore" : @"icon-layout-backup"];
             if (runGravityLite) [enabledTweaks addObject:[NSString stringWithFormat:@"gravity(%ld%%)", (long)[d integerForKey:kSettingsGravityLiteMagnitudePct]]];
@@ -12349,6 +12415,15 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                     } else if ((runSBC || runLayoutExtras || restoreLayoutExtras || pagesMoved) &&
                                !settings_refit_cylinder(d)) {
                         [runWarnings addObject:@"Cylinder"];
+                    }
+                    if (runFoldFX) {
+                        settings_progress(&step, total, "Adding fold effects");
+                        bool ok = settings_apply_foldfx(d);
+                        printf("[SETTINGS] PlsDontCrack result=%d\n", ok);
+                        if (!ok) [runWarnings addObject:@"PlsDontCrack"];
+                    } else if ((runSBC || runLayoutExtras || restoreLayoutExtras || pagesMoved) &&
+                               !settings_refit_foldfx(d)) {
+                        [runWarnings addObject:@"PlsDontCrack"];
                     }
 
                     if ((sessionLost = settings_run_session_lost_locked())) {
@@ -18295,6 +18370,31 @@ static const NSInteger kPasscodePreviewRow = 1;
     ];
 }
 
+- (NSArray<NSDictionary *> *)foldFXRows
+{
+    NSString *effect = [NSUserDefaults.standardUserDefaults stringForKey:kSettingsFoldFXEffect];
+    return @[
+        @{ @"kind": @"info", @"title": effect ?: @"", @"subtitle": foldfx_effect_about(effect) },
+        @{ @"kind": @"button", @"title": @"Choose Effect…", @"action": @"foldfx-pick" },
+        @{ @"kind": @"toggle", @"key": kSettingsFoldFXKeepSystem, @"title": @"Combine with iOS's effect",
+           @"subtitle": @"Off: yours replaces iOS's blur, bend and shadow. On: both are shown together." },
+    ];
+}
+
+- (void)presentFoldEffectPicker
+{
+    __weak typeof(self) weakSelf = self;
+    FoldEffectsViewController *picker = [[FoldEffectsViewController alloc]
+        initWithEffect:[NSUserDefaults.standardUserDefaults stringForKey:kSettingsFoldFXEffect]
+              onChange:^(NSString *effect) {
+            [NSUserDefaults.standardUserDefaults setObject:effect forKey:kSettingsFoldFXEffect];
+            settings_note_package_configuration_changed(kSettingsFoldFXEffect);
+            settings_schedule_live_apply_for_key(kSettingsFoldFXEffect);
+            [weakSelf.tableView reloadData];
+        }];
+    [self.navigationController pushViewController:picker animated:YES];
+}
+
 - (NSArray<NSDictionary *> *)circleIconsRows
 {
     return @[
@@ -18553,6 +18653,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         case SectionCylinder: return self.cylinderRows;
         case SectionCircleIcons: return self.circleIconsRows;
         case SectionFloatingDock: return self.floatingDockRows;
+        case SectionFoldFX: return self.foldFXRows;
         case SectionLiveWP: return self.liveWPRows;
         case SectionQuickLoader: return self.quickLoaderRows;
         case SectionRepoTweaks: return self.repoTweaksRows;
@@ -18584,6 +18685,7 @@ static const NSInteger kPasscodePreviewRow = 1;
         @{ @"title": @"Auto-Close Switcher Cards", @"icon": @"rectangle.stack.badge.minus",  @"color": [UIColor systemRedColor],    @"section": @(SectionSwitcherAutoClose) },
         @{ @"title": @"Carrier Alias",      @"icon": @"simcard.2",                           @"color": [UIColor systemGreenColor],  @"section": @(SectionCarrierAlias) },
         @{ @"title": @"Cylinder",           @"icon": @"cube.transparent",                    @"color": [UIColor systemIndigoColor], @"section": @(SectionCylinder) },
+        @{ @"title": @"PlsDontCrack",       @"icon": @"book",                                @"color": [UIColor systemPinkColor],   @"section": @(SectionFoldFX) },
         @{ @"title": @"Circle Icons",       @"icon": @"circle.grid.3x3.fill",                @"color": [UIColor systemTealColor],   @"section": @(SectionCircleIcons) },
         @{ @"title": @"Location Simulator", @"icon": @"location.fill",                       @"color": [UIColor systemGreenColor],  @"section": @(SectionLocationSim) },
         @{ @"title": @"SnowBoard Lite",     @"icon": @"square.stack.3d.up.fill",             @"color": [UIColor systemCyanColor],   @"section": @(SectionSnowBoardLite) },
@@ -18919,6 +19021,11 @@ static BOOL settings_is_mte_hidden_tool(NSDictionary *row)
     if (s == SectionCylinder) {
         return @"Pages move in 3D while you swipe between them.\n\n"
                @"Run Cyanide after choosing, and keep it open with the screen on until the run finishes. New icons and pages get the effect too; run it again after moving many icons, adding widgets or changing the size of the home screen grid. A respring removes it until the next run.";
+    }
+    if (s == SectionFoldFX) {
+        return @"The icons on both home screens follow the hinge while you fold or open the phone. When it rests half open they go back to their places.\n\n"
+               @"Open the phone once, then run Cyanide after choosing, and keep it open until the run finishes. Run it again after moving icons. A respring removes it until the next run.\n\n"
+               @"Credits: ossieandco.";
     }
     if (s == SectionCircleIcons) {
         return CyanideLocalized(@"At the highest value icons are circles. Lower values keep more of their usual shape; icons can't be squarer than usual. Run Cyanide after changing it.");
@@ -23662,6 +23769,12 @@ void cyanide_present_contact(UIViewController *host)
     if (indexPath.section == SectionCylinder) {
         NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
         if ([row[@"action"] isEqualToString:@"cylinder-pick"]) [self presentCylinderPicker];
+        return;
+    }
+
+    if (indexPath.section == SectionFoldFX) {
+        NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
+        if ([row[@"action"] isEqualToString:@"foldfx-pick"]) [self presentFoldEffectPicker];
         return;
     }
 

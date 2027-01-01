@@ -1953,6 +1953,16 @@ Apple 已在 iOS 27.3 中修复了 Cyanide 所依赖的 Apple 神经网络引擎
 		<string>数值最大时图标为圆形。数值越低,越接近原本的形状;图标无法比原本更方。更改后请运行 Cyanide。</string>
 		<key>Roundness</key>
 		<string>圆度</string>
+		<key>Fold Effect</key>
+		<string>折叠效果</string>
+		<key>Combine with iOS's effect</key>
+		<string>与 iOS 自带效果结合</string>
+		<key>Off: yours replaces iOS's blur, bend and shadow. On: both are shown together.</key>
+		<string>关闭：用你选择的效果取代 iOS 的模糊、弯曲和阴影。打开：两种效果同时显示。</string>
+		<key>PlsDontCrack</key>
+		<string>PlsDontCrack</string>
+		<key>Only for the iPhone Duo.</key>
+		<string>仅适用于 iPhone Duo。</string>
 		<key>No longer part of Cyanide.</key>
 		<string>已不再包含在 Cyanide 中。</string>
 		<key>Close jinsb if it is open, then respring (or reboot) and reopen Cyanide. jinsb leaves SpringBoard exception handlers behind.</key>

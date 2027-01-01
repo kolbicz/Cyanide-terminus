@@ -51,6 +51,7 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
     SectionCylinder,
     SectionCircleIcons,
     SectionFloatingDock,
+    SectionFoldFX,
     SectionCount,
 };
 
@@ -156,6 +157,10 @@ extern NSString * const kSettingsCarrierAliasEnabled;
 extern NSString * const kSettingsCarrierAliasRules;
 extern NSString * const kSettingsCylinderEnabled;
 extern NSString * const kSettingsCylinderEffect;
+extern NSString * const kSettingsFoldFXEnabled;
+extern NSString * const kSettingsFoldFXEffect;
+// iOS's own fold effect stays and both are seen; otherwise it is switched off.
+extern NSString * const kSettingsFoldFXKeepSystem;
 extern NSString * const kSettingsCircleIconsEnabled;
 extern NSString * const kSettingsDockRecentsCount;
 extern NSString * const kSettingsDockRecentsShowRecents;
