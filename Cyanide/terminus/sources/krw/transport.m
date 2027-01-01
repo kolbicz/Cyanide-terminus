@@ -138,6 +138,23 @@ static BOOL KRWIsTransientResourceError(NSError *error) {
     return NO;
 }
 
+BOOL KRWIsUnkeyedPostStoreReject(NSError *error) {
+    NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+    NSError *cursor = error;
+    while (cursor &&
+           ![seen containsObject:[NSValue valueWithNonretainedObject:cursor]]) {
+        [seen addObject:[NSValue valueWithNonretainedObject:cursor]];
+        if ([cursor.domain isEqualToString:@"com.apple.appleneuralengine"] &&
+            cursor.code == 6 &&
+            [cursor.localizedDescription containsString:@"(0x10004)"]) {
+            return YES;
+        }
+        id next = cursor.userInfo[NSUnderlyingErrorKey];
+        cursor = [next isKindOfClass:NSError.class] ? next : nil;
+    }
+    return NO;
+}
+
 static BOOL KRWIsReadPostStoreReject(NSError *error) {
     // Accept this reject only after the caller verifies and restores the relay.
     return [error.domain isEqualToString:@"com.apple.appleneuralengine"] &&
@@ -828,8 +845,11 @@ static BOOL KRWDirectLoadClonedModel(
         loaded = KRWDirectLoadClonedModel(
             loadConnection, model, options, _qos, &loadError, &caught,
             &programHandle, &numInputs, &numOutputs);
+        // An unkeyed post-store reject means the mapped store already ran;
+        // reloading it (up to 20 times for zero) would store a second time.
         if (loaded || caught ||
             !KRWIsTransientResourceError(loadError) ||
+            KRWIsUnkeyedPostStoreReject(loadError) ||
             attempt == retryLimit) {
             break;
         }
@@ -985,6 +1005,7 @@ static BOOL KRWDirectLoadClonedModel(
                 }
                 if (loaded || caught ||
                     !KRWIsTransientResourceError(loadError) ||
+                    KRWIsUnkeyedPostStoreReject(loadError) ||
                     attempt == retryLimit) {
                     break;
                 }
@@ -1031,9 +1052,12 @@ static BOOL KRWDirectLoadClonedModel(
                 [[NSFileManager defaultManager] removeItemAtURL:url
                                                            error:nil];
             }
+            // Never repeat a post-store reject through the clone fallback:
+            // its store already landed even though the load reported failure.
             if (_cloneOnDirectFailure && !_useCloneTransport &&
                 !result.loaded && !result.exceptionRaised &&
-                result.programHandle == 0) {
+                result.programHandle == 0 &&
+                !KRWIsUnkeyedPostStoreReject(result.loadError)) {
                 // This is the hardware-proven M1 sequence: the first direct
                 // max carrier is refused before program creation, after which
                 // every later carrier is loaded through the prepared clone.

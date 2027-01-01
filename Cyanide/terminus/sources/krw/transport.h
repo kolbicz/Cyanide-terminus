@@ -37,4 +37,10 @@ typedef NS_ENUM(NSUInteger, KRWModelOperation) {
 
 @end
 
+// Early iOS 27 betas (for example 24A5380h) report the pinned post-store
+// reject (underlying status 1 at load stage 4) with the general ANE code 6 and
+// the values only in the text: "Program load failure (0x10004)".
+// Other ANE code 6 errors can be genuine slot exhaustion and stay retryable.
+BOOL KRWIsUnkeyedPostStoreReject(NSError * _Nullable error);
+
 NS_ASSUME_NONNULL_END
