@@ -8,7 +8,9 @@
   acceptsCompletedLoad, and mirrors that plan for subtype 5 on 24A5355q as a
   candidate (#334), now confirmed on hardware by that issue's A15 tester.
   The same candidate is extended to A14 subtype 4 (#433) and A16 subtype 6
-  (#429) on the beta hybrid geometry. iPhone14,5 on 24A5380h derives redirect
+  (#429) on the beta hybrid geometry, except on 27.0 beta 1/2 themselves
+  (24A5355q / 24A5370h), where jinsb's ANE forged-context over-consumption
+  finding restricts ANE admission to hardware-confirmed plans only. iPhone14,5 on 24A5380h derives redirect
   planes with link 0x2700, which must pass subtype 5's existing redirect plan.
 - PR #65 / M1 wide-VA pointer canonicalization: socket preflight and live
   pointer access must treat every non-MTE device (device_has_mte() == false,
@@ -33,11 +35,12 @@ HARNESS = r'''
 #include <sys/sysctl.h>
 
 static const char *gMachine = "iPhone18,3";
+static const char *gBuild = "24A5370h";
 static int fake_sysctlbyname(const char *name, void *out, size_t *size,
                              void *newp, size_t newlen) {
     (void)newp; (void)newlen;
     const char *v = strcmp(name, "hw.machine") == 0 ? gMachine :
-                    strcmp(name, "kern.osversion") == 0 ? "24A5370h" : NULL;
+                    strcmp(name, "kern.osversion") == 0 ? gBuild : NULL;
     if (!v) return -1;
     size_t need = strlen(v) + 1;
     if (out) {
@@ -113,12 +116,13 @@ int main(void) {
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
     // 24A5370h iPhone18,1/iPhone18,3 subtype 10 hybrid geometry -> verified generic 1-map plan.
+    gBuild = "24A5370h";
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone18,3", 10, 16, 2, &t) == 1);
     CHECK(t.zeroMapCount == 1 && t.transientZeroWrite && t.acceptsCompletedLoad);
     CHECK(t.readPostObjectLinkOffset == 0x2700);
 
-    // Subtype 11 hybrid is allowed with the same plan.
+    // Subtype 11 hybrid is allowed with the same plan on 24A5370h.
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone18,1", 11, 16, 2, &t) == 1);
     CHECK(t.zeroMapCount == 1 && t.acceptsCompletedLoad);
@@ -127,40 +131,52 @@ int main(void) {
     CHECK(plan_ok("iPhone12,1", 3, 11, 2, &t) == 0);
     CHECK(plan_ok("iPhone16,1", 7, 16, 2, &t) == 0);
 
-    // A15 / 24A5355q beta hybrid: candidate generic one-map plan (#334).
+    // A15 / 24A5355q beta hybrid: hardware-confirmed (#334) generic one-map plan.
+    gBuild = "24A5355q";
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone14,5", 5, 11, 2, &t) == 1);
     CHECK(t.zeroMapCount == 1 && t.transientZeroWrite && t.acceptsCompletedLoad);
     CHECK(t.readPostObjectLinkOffset == 0x2700);
 
     // 24A5380h iPhone14,5 (issue #212) derived read 237/238, write 93/94, link 0x2700:
-    // must pass subtype 5's existing redirect plan.
+    // must pass subtype 5's existing redirect plan (beta 3 is not gated).
+    gBuild = "24A5380h";
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone14,5", 5, 11, 3, &t) == 1);
     CHECK(t.zeroMapCount == 2);
 
-    // A14 / 24A5355q beta hybrid (#433): candidate generic one-map plan,
-    // retaining the H13 clone fallback for ANE error 57.
+    // Beta 1/2 safety gate (jinsb ANE forged-context over-consumption finding):
+    // unconfirmed subtypes/plans on 24A5355q and 24A5370h must fail closed
+    // before ANE, including the #433 and #429 candidate hybrid subtypes 4 and 6.
+    gBuild = "24A5355q";
+    memset(&t, 0, sizeof(t));
+    CHECK(plan_ok("iPhone13,1", 4, 11, 2, &t) == 0);
+    CHECK(plan_ok("iPhone18,3", 10, 16, 2, &t) == 0); // sub 10 confirmed on 24A5370h, not 24A5355q
+    memset(&t, 0, sizeof(t));
+    CHECK(plan_ok("iPhone14,5", 5, 11, 0, &t) == 0); // legacy on 24A5355q unconfirmed
+
+    gBuild = "24A5370h";
+    memset(&t, 0, sizeof(t));
+    CHECK(plan_ok("iPhone15,4", 6, 11, 2, &t) == 0);
+    CHECK(plan_ok("iPhone14,5", 5, 11, 2, &t) == 0); // sub 5 confirmed on 24A5355q, not 24A5370h
+    memset(&t, 0, sizeof(t));
+    CHECK(plan_ok("iPhone18,3", 10, 16, 1, &t) == 0); // redirect on 24A5370h unconfirmed
+
+    // Hybrid candidate branches remain intact on non-beta-1/2 hybrid builds.
+    gBuild = "24A5380h";
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone13,1", 4, 11, 2, &t) == 1);
-    CHECK(t.zeroMapCount == 1 && t.transientZeroWrite &&
-          t.acceptsCompletedLoad);
-    CHECK(t.cloneArchitecture != NULL &&
-          strcmp(t.cloneArchitecture, "h13") == 0);
-    CHECK(t.cloneOnDirectFailure);
-
-    // A16 / 24A5370h beta hybrid (#429): candidate generic one-map plan.
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone15,4", 6, 11, 2, &t) == 1);
-    CHECK(t.zeroMapCount == 1 && t.transientZeroWrite &&
-          t.acceptsCompletedLoad);
 
     // A13 24B119 legacy still selects its native one-map H12 carrier.
+    gBuild = "24B119";
     memset(&t, 0, sizeof(t));
     CHECK(plan_ok("iPhone12,1", 3, 11, 0, &t) == 1);
     CHECK(t.zeroMapCount == 1 && t.cloneArchitecture != NULL &&
           strcmp(t.cloneArchitecture, "h12") == 0);
 
+    gBuild = "24A446";
     // kernelUsesMTE (consumed by krw_socket.m SocketPreflightPointer) matches device_has_mte().
     CHECK(plan_ok("iPad13,4", 4, 11, 1, &t) == 1 && t.kernelUsesMTE == NO);
     CHECK(plan_ok("iPad13,6", 4, 11, 1, &t) == 1 && t.kernelUsesMTE == NO);

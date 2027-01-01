@@ -188,6 +188,16 @@ BOOL KRWReadANECPUSubtype(
         architecture ?: @"missing"]);
 }
 
+static NSString *KRWRunningBeta12Build(void) {
+    char build[32] = {0};
+    size_t size = sizeof(build);
+    if (sysctlbyname("kern.osversion", build, &size, NULL, 0) != 0) return nil;
+    if (strcmp(build, "24A5355q") == 0 || strcmp(build, "24A5370h") == 0) {
+        return @(build);
+    }
+    return nil;
+}
+
 BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
                         uint32_t hwxCPUSubtype,
                         KRWTarget *target,
@@ -241,6 +251,27 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
     if (m1IPad && !redirectGeometry) {
         return KRWTargetFail(errorMessage,
             @"iPad Air 5 M1 carrier geometry is not the expected redirect layout");
+    }
+
+    // jinsb found that the ANE driver of 27.0 beta 1 (24A5355q) and beta 2
+    // (24A5370h) consumes two extra objects from the forged context after
+    // reads, so unconfirmed carrier plans on those two builds are unsafe.
+    // Keep only Cyanide's hardware-confirmed generic one-map hybrid plans on
+    // their exact confirmed builds (#334 subtype 5 on 24A5355q; PR #63 subtypes
+    // 10/11 on 24A5370h) and fail closed before any ANE model load otherwise.
+    NSString *earlyBetaBuild = KRWRunningBeta12Build();
+    if (earlyBetaBuild) {
+        const BOOL confirmedHybrid =
+            ([earlyBetaBuild isEqualToString:@"24A5355q"] &&
+             hwxCPUSubtype == 5) ||
+            ([earlyBetaBuild isEqualToString:@"24A5370h"] &&
+             (hwxCPUSubtype == 10 || hwxCPUSubtype == 11));
+        if (!hybridGeometry || !confirmedHybrid) {
+            return KRWTargetFail(errorMessage,
+                [NSString stringWithFormat:
+                    @"iOS 27.0 beta 1/2 (%@) admits only its hardware-confirmed ANE plan; unconfirmed plans on this build risk forged-context corruption (update to 27.0 beta 3 or later)",
+                    earlyBetaBuild]);
+        }
     }
 
     KRWTarget configured = {0};
@@ -348,9 +379,9 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             break;
         case 5:
             if (hybridGeometry) {
-                // Beta hybrid on A15: mirror the generic one-map zero carrier
-                // that reaches READY on subtype 10/11 with the same geometry.
-                // Candidate for 24A5355q (#334); not yet device-confirmed.
+                // Beta hybrid on A15: generic one-map zero carrier.
+                // Hardware-confirmed on 24A5355q (#334); admitted on that
+                // build by the early-beta gate above.
                 configured.transientZeroWrite = YES;
                 configured.zeroMapCount = 1;
                 configured.acceptsCompletedLoad = YES;
