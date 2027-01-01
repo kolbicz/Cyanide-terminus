@@ -1321,13 +1321,21 @@ NSString *KRWDuoRemoteCallLiveOffsetReport(void)
         return r;
     }
 
-    NSString *resolveError = nil;
-    if (!RCDemoResolveTarget(&resolveError)) {
-        [r appendFormat:@"live layout resolution FAILED: %@\n",
-            resolveError ?: @"unknown error"];
-        return r;
-    }
+    // The caller normally just proved this layout. Re-running the resolver for
+    // a diagnostic report gives sampled proofs (most visibly the blocked-thread
+    // kstackptr scan) a second chance to fail and wipe the valid layout, which
+    // then blocks Force Dynamic sessions. Reuse a ready proof; resolve only
+    // when no layout exists yet.
     const RCDemoLayout *layout = RCDemoCurrentLayout();
+    if (!layout) {
+        NSString *resolveError = nil;
+        if (!RCDemoResolveTarget(&resolveError)) {
+            [r appendFormat:@"live layout resolution FAILED: %@\n",
+                resolveError ?: @"unknown error"];
+            return r;
+        }
+        layout = RCDemoCurrentLayout();
+    }
     if (!layout) return [r stringByAppendingString:@"no live layout\n"];
 
     if (!gDynamicSuppReady)

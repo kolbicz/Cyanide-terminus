@@ -161,6 +161,7 @@ static uint32_t gOffKstack = 0x150, gOffOfiles = 0x28, gOffCdir = 0x48;
 static uint32_t gOffFpGlob = 0x10, gOffFgData = 0x38, gOffVName = 0xb8;
 static uint32_t gOffVData = 0xe0, gOffVParent = 0xc0;
 static uint32_t gSelfTaskOffset = 0x900;
+static uint64_t gBuiltThreads[4];
 static int gAmbigFile = 0, gAmbigKstack = 0, gSparseKstack = 0,
     gWeakKstack = 0, gNoKstackFrames = 0;
 static uint64_t gHeapAllocOff = 0x400000;
@@ -410,6 +411,7 @@ static void build_kernel(int selfIndex, uint64_t t_tro, uint32_t userStateOff,
     // gOffKstack. Real tasks can expose only one blocked frame, so the sparse
     // mode leaves only the last thread with a valid saved state.
     uint64_t ths[4] = {th, allocObj(), allocObj(), allocObj()};
+    for (int i = 0; i < 4; ++i) gBuiltThreads[i] = ths[i];
     uint32_t chain = (uint32_t)(t_tro - 0x10);
     for (int i = 0; i < 4; ++i) {
         w64(ths[i] + chain, i < 3 ? ths[i+1] : 0);
@@ -447,6 +449,13 @@ static void build_kernel(int selfIndex, uint64_t t_tro, uint32_t userStateOff,
     build_file_fixtures(selfProc, lproc, extraProc);
 }
 
+static void clear_kstack_frames(void) {
+    // Remove every candidate blocked-frame field from the self threads so a
+    // second kstackptr proof would fail while the first one is still valid.
+    for (int i = 0; i < 4; ++i)
+        memset(simPtr(gBuiltThreads[i] + 0x120), 0, 0x59);
+}
+
 static int check(int cond, const char *what) {
     if (!cond) { printf("FAIL: %s\n", what); return 1; }
     return 0;
@@ -480,6 +489,7 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(mode, "listed") == 0 || strcmp(mode, "listed-force") == 0 ||
+        strcmp(mode, "listed-force-once") == 0 ||
         strcmp(mode, "listed-noframes") == 0) {
         gMachine = "iPhone17,2";
         gBuild = "24B115";
@@ -519,9 +529,11 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(mode, "listed") == 0 || strcmp(mode, "listed-force") == 0 ||
+        strcmp(mode, "listed-force-once") == 0 ||
         strcmp(mode, "listed-noframes") == 0) {
         failures += check(KRWDuoRemoteCallOffsetsForCurrentTarget() != NULL, "expected static row for iPhone17,2/24B115");
-        BOOL forceExpected = strcmp(mode, "listed-force") == 0;
+        BOOL forceExpected = strcmp(mode, "listed-force") == 0 ||
+            strcmp(mode, "listed-force-once") == 0;
         failures += check(KRWDuoRemoteCallForceLiveOffsetsEnabled() == forceExpected, "force-live flag state");
         NSString *err2 = nil;
         failures += check(RCDemoResolveTarget(&err2), "listed RCDemoResolveTarget succeeds");
@@ -542,11 +554,14 @@ int main(int argc, char **argv) {
                                   "normal listed Effective keeps static allproc base");
             }
         }
+        if (strcmp(mode, "listed-force-once") == 0) clear_kstack_frames();
         NSString *rep = KRWDuoRemoteCallLiveOffsetReport();
         if (forceExpected) {
             failures += check([rep containsString:@"SUMMARY:"] &&
                               [rep containsString:@"platform_task_policy (info):"],
                               "force-live report has summary and policy note");
+            failures += check(KRWDuoRemoteCallOffsetsEffective() != NULL,
+                              "live report must not invalidate the proven layout");
         } else {
             failures += check([rep containsString:@"static RemoteCall row is active"] &&
                               [rep containsString:@"Live shadow comparison skipped"],
@@ -663,6 +678,7 @@ class DynamicTweaksTests(unittest.TestCase):
         self.run_scenario("listed-noframes")
         # NSArgumentDomain argument: never touches on-disk preferences.
         self.run_scenario("listed-force", ["-CyanideTerminusForceDynamicOffsets", "YES"])
+        self.run_scenario("listed-force-once", ["-CyanideTerminusForceDynamicOffsets", "YES"])
 
     def test_gates_and_wiring(self):
         backend = (KEX / "terminus_backend.m").read_text()
