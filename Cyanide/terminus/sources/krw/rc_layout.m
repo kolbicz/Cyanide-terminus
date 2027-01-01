@@ -556,14 +556,15 @@ static BOOL RCResolveSharedCacheSlide(RCDemoLayout *layout, NSString **error)
         staticRow->task_shared_region_slide : 0;
     const BOOL forceLive = KRWDuoRemoteCallForceLiveOffsetsEnabled();
     // A listed build records where that build keeps the field. Verify that
-    // location against the live slide whenever it is readable; a stale table
-    // row must not win (iPad13,4/24A446 records 0x4c4 but the live field is
-    // elsewhere). Only an MTE target whose table location lies beyond the
-    // task allocation, with Force Dynamic Offsets off, uses the table value
-    // without a read because probing the next tag would panic.
+    // location against the live slide whenever it can be read safely; a stale
+    // table row must not win (iPad13,4/24A446 records 0x4c4 but the live field
+    // is elsewhere). A table hint beyond the task allocation (or misaligned)
+    // is NEVER adopted unverified — on MTE it could point into another tagged
+    // allocation (#460) — instead fall through to the allocation-bounded scan.
     if (staticSlide && layout->target == RCDemoTargetDuo) {
-        const BOOL tableLocationReadable = !RCKernelUsesMTE() ||
-            (uint64_t)staticSlide + sizeof(uint32_t) <= mteReadLimit;
+        const BOOL tableLocationReadable = ((staticSlide & 3u) == 0) &&
+            (!RCKernelUsesMTE() ||
+             (uint64_t)staticSlide + sizeof(uint32_t) <= mteReadLimit);
         if (tableLocationReadable) {
             uint32_t value = 0;
             if (RCRead(layout->self_task + staticSlide, &value, sizeof(value)) &&
@@ -571,9 +572,6 @@ static BOOL RCResolveSharedCacheSlide(RCDemoLayout *layout, NSString **error)
                 layout->task_shared_region_slide = staticSlide;
                 return YES;
             }
-        } else if (!forceLive) {
-            layout->task_shared_region_slide = staticSlide;
-            return YES;
         }
     }
     size_t matches = 0;

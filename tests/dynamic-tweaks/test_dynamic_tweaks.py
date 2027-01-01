@@ -515,6 +515,15 @@ int main(int argc, char **argv) {
         gKernelUsesMTE = true;
         gForbidTaskAllocCross = 1;
     }
+    if (strcmp(mode, "listed-outside-alloc") == 0) {
+        // Listed row still carries static task_shared_region_slide = 0x724,
+        // which is past the 0x6d8 MTE task allocation end.
+        gMachine = "iPhone18,5";
+        gBuild = "24B156";
+        gKernelUsesMTE = true;
+        gForbidTaskAllocCross = 1;
+        gForbidPageCross = 1;
+    }
 
     if (strcmp(mode, "file_alt") == 0) {
         gOffPfd = 0xd8; gOffFlag = 0x45c; gOffTextvp = 0x538; gOffLabel = 0x80;
@@ -555,6 +564,25 @@ int main(int argc, char **argv) {
         printf("%s: A20 static slide checks passed (cross_alloc=%ld)\n", mode, gCrossAllocReads);
         return failures ? 1 : 0;
     }
+    if (strcmp(mode, "listed-outside-alloc") == 0) {
+        const KRWDuoRemoteCallOffsets *sr = KRWDuoRemoteCallOffsetsForCurrentTarget();
+        failures += check(sr && sr->task_shared_region_slide == 0x724,
+                          "fixture listed row has out-of-allocation 0x724 hint");
+        NSString *outErr = nil;
+        BOOL okOut = RCDemoResolveTarget(&outErr);
+        if (!okOut) printf("outside-alloc resolve error: %s\n", outErr.UTF8String ?: "?");
+        failures += check(okOut, "unprobeable MTE static hint falls back to bounded scan");
+        const RCDemoLayout *ol = RCDemoCurrentLayout();
+        const KRWDuoRemoteCallOffsets *oe = KRWDuoRemoteCallOffsetsEffective();
+        failures += check(ol && ol->task_shared_region_slide == 0x640 &&
+                          oe && oe->task_shared_region_slide == 0x640,
+                          "unprobeable 0x724 hint never wins; live 0x640 selected");
+        failures += check(gCrossAllocReads == 0 && gCrossPageReads == 0,
+                          "fallback scan never crosses task allocation or page");
+        printf("listed-outside-alloc: unprobeable hint fallback checks done\n");
+        return failures ? 1 : 0;
+    }
+
     if (strcmp(mode, "slide_618") == 0 || strcmp(mode, "slide_6a0") == 0 ||
         strcmp(mode, "slide_494") == 0) {
         // Move the live slide outside the old window or to a lower real value.
@@ -725,6 +753,7 @@ class DynamicTweaksTests(unittest.TestCase):
     def test_a20_static_slide_offset_regression_460(self):
         self.run_scenario("listed-a20")
         self.run_scenario("listed-a20-24b119")
+        self.run_scenario("listed-outside-alloc")
 
     def test_listed_and_force_live_offsets_and_report(self):
         self.run_scenario("listed")
