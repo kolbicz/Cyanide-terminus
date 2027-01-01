@@ -104,6 +104,7 @@ static NSData *BulkHostStatisticsCacheCopy(
 #endif
 - (void)releaseObservedLoadResult:(nullable KRWModelLoadResult *)result;
 - (BOOL)performBulkReadSessionTeardownWithError:(NSError **)error;
+- (BOOL)restoreBulkCachePointersWithError:(NSError **)error;
 @end
 
 static BOOL KRWBulkRead(KRWContext *context, uint64_t address,
@@ -135,6 +136,10 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
     if (_bulk.active) {
         return [self fail:@"a bulk kernel read session is already open"
                          code:84 error:error];
+    }
+    if (_bulk.restorePending &&
+        ![self endBulkReadSessionWithError:error]) {
+        return NO;
     }
     if (!self.ready) {
         return [self fail:@"bulk session requires initialized kernel I/O"
@@ -190,6 +195,20 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
                          code:84 error:error];
     }
 
+    // Publish pointer ownership BEFORE the first pre-prime write. Pre-prime
+    // and prime failures happen while _bulk.active is still NO, and a failed
+    // zero64/composed write can still have zeroed control+0x18 (#447). The
+    // failure paths below must restore both pointers through cleanup even
+    // though the bulk routing itself was never activated.
+    memset(&_bulk, 0, sizeof(_bulk));
+    _bulk.control = control;
+    _bulk.originalData = originalData;
+    _bulk.currentData = originalData;
+    _bulk.ackControl = ackControl;
+    _bulk.ackOriginalData = ackOriginalData;
+    _bulk.ackCurrentData = ackOriginalData;
+    _bulk.restorePending = YES;
+
     // A previous Cyanide process killed mid-session can leave the two
     // host_statistics64 output pointers aimed at its last read target. The
     // next prime would write statistics into that stale address (observed as
@@ -205,9 +224,14 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
         ![self write64ExactAtAddress:ackControl + 0x18
                                value:ackOriginalData
                                error:&prePrimeRestoreError]) {
+        NSError *cleanupError = nil;
+        BOOL cleaned = [self endBulkReadSessionWithError:&cleanupError];
         return [self fail:[NSString stringWithFormat:
-            @"bulk pre-prime output pointer restore failed: %@",
-            prePrimeRestoreError.localizedDescription ?: @"unknown"]
+            @"bulk pre-prime output pointer restore failed: %@; cleanup=%@%@",
+            prePrimeRestoreError.localizedDescription ?: @"unknown",
+            cleaned ? @"succeeded" : @"failed",
+            cleanupError ? [NSString stringWithFormat:@" (%@)",
+                cleanupError.localizedDescription] : @""]
                      code:84 error:error];
     }
 
@@ -217,30 +241,35 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
         _target.bulkReadFlavor, _target.bulkReadCount,
         kBulkPrimeCalls, &hostReturn, &hostCount);
     if (!prime || prime.length != windowSize) {
+        NSError *cleanupError = nil;
+        BOOL cleaned = [self endBulkReadSessionWithError:&cleanupError];
         return [self fail:[NSString stringWithFormat:
-            @"bulk primary-cache prime failed kr=0x%x count=%u",
-            hostReturn, hostCount] code:84 error:error];
+            @"bulk primary-cache prime failed kr=0x%x count=%u; cleanup=%@%@",
+            hostReturn, hostCount, cleaned ? @"succeeded" : @"failed",
+            cleanupError ? [NSString stringWithFormat:@" (%@)",
+                cleanupError.localizedDescription] : @""]
+                         code:84 error:error];
     }
     NSData *ackPrime = BulkHostStatisticsCacheCopy(
         _target.bulkReadAckFlavor, _target.bulkReadAckCount,
         kBulkPrimeCalls, &hostReturn, &hostCount);
     if (!ackPrime || ackPrime.length != ackWindowSize) {
+        NSError *cleanupError = nil;
+        BOOL cleaned = [self endBulkReadSessionWithError:&cleanupError];
         return [self fail:[NSString stringWithFormat:
-            @"bulk acknowledgement-cache prime failed kr=0x%x count=%u",
-            hostReturn, hostCount] code:84 error:error];
+            @"bulk acknowledgement-cache prime failed kr=0x%x count=%u; cleanup=%@%@",
+            hostReturn, hostCount, cleaned ? @"succeeded" : @"failed",
+            cleanupError ? [NSString stringWithFormat:@" (%@)",
+                cleanupError.localizedDescription] : @""]
+                         code:84 error:error];
     }
 
-    // Publish cleanup state before either record is frozen. A carrier error
-    // can still leave its mapped store visible, so teardown must be able to
-    // restore a partially configured session.
-    memset(&_bulk, 0, sizeof(_bulk));
+    // Cleanup state and restorePending were published before pre-prime above.
+    // A carrier error can still leave its mapped store visible, so teardown
+    // must be able to restore a partially configured session.
     _bulk.active = YES;
-    _bulk.control = control;
-    _bulk.originalData = originalData;
     _bulk.currentData = originalData;
     _bulk.pointerUncertain = NO;
-    _bulk.ackControl = ackControl;
-    _bulk.ackOriginalData = ackOriginalData;
     _bulk.ackCurrentData = ackOriginalData;
     _bulk.ackPointerUncertain = NO;
     _bulk.ackReady = NO;
@@ -921,48 +950,93 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
 
 #pragma mark - Bulk session teardown
 
-- (BOOL)endBulkReadSessionWithError:(NSError **)error {
-    if (!_bulk.active) return YES;
-
-    if (!_bulk.ackReady) {
-        // A begin that failed before the acknowledgement cache was ready
-        // leaves the session half configured, and the ordered restore path
-        // below cannot run without an acknowledged session.  Restore the
-        // primary data pointer directly and drop the session so every later
-        // read falls back to the sealed path instead of failing forever.
-        NSError *directError = nil;
-        BOOL directRestore = NO;
-        if (BulkUsesComposedExactWrite(&_target) && _target.zeroMapCount == 1) {
-            directRestore = [self composedWrite64AtAddress:
-                _bulk.control + 0x18
-                                                   value:_bulk.originalData
-                                                   error:&directError];
-        } else {
-            directRestore = [self write64MaxAtAddress:
-                _bulk.control + 0x18
-                                               value:_bulk.originalData
-                                               error:&directError];
+// Restore both global host_statistics cache data pointers without requiring
+// an acknowledged bulk session, and prove the primary pointer dereferences
+// cleanly before reporting success. Never runs before a restore attempt, so
+// this cannot dereference a pointer field we already suspect is NULL.
+- (BOOL)restoreBulkCachePointersWithError:(NSError **)error {
+    BOOL ok = YES;
+    NSError *firstError = nil;
+    if (_bulk.control != 0 && _bulk.originalData != 0) {
+        if (![self write64ExactAtAddress:_bulk.control + 0x18
+                                   value:_bulk.originalData
+                                   error:&firstError]) {
+            ok = NO;
         }
+    }
+    if (_bulk.ackControl != 0 && _bulk.ackOriginalData != 0) {
+        NSError *ackError = nil;
+        if (![self write64ExactAtAddress:_bulk.ackControl + 0x18
+                                   value:_bulk.ackOriginalData
+                                   error:&ackError]) {
+            ok = NO;
+            if (!firstError) firstError = ackError;
+        }
+    }
+    if (ok && _bulk.control != 0) {
+        kern_return_t hostReturn = KERN_FAILURE;
+        mach_msg_type_number_t hostCount = 0;
+        NSData *check = BulkHostStatisticsCacheCopy(
+            _target.bulkReadFlavor, _target.bulkReadCount, 1,
+            &hostReturn, &hostCount);
+        if (!check ||
+            check.length != (size_t)_target.bulkReadCount * sizeof(uint32_t)) {
+            ok = NO;
+            firstError = [NSError errorWithDomain:KRWBulkErrorDomain code:86
+                userInfo:@{NSLocalizedDescriptionKey:
+                    [NSString stringWithFormat:
+                        @"restored cache pointer verification failed kr=0x%x count=%u",
+                        hostReturn, hostCount]}];
+        }
+    }
+    if (!ok && error) *error = firstError;
+    return ok;
+}
+
+- (BOOL)endBulkReadSessionWithError:(NSError **)error {
+    if (!_bulk.active && !_bulk.restorePending) return YES;
+
+    if (!_bulk.active || !_bulk.ackReady) {
+        // Either a pre-prime/partial begin failed before ackReady, or an
+        // earlier teardown failed and dropped active routing while leaving
+        // restorePending set. Note the ack redirect runs BEFORE ackReady is
+        // set, so ackControl+0x18 can also be redirected here and must be
+        // restored too. Keep restorePending until restoration succeeds.
+        NSError *directError = nil;
+        BOOL directRestore = [self restoreBulkCachePointersWithError:&directError];
         _bulk.active = NO;
         _bulk.ackReady = NO;
         _bulk.pointerUncertain = NO;
         _bulk.ackPointerUncertain = NO;
         [self selectRuntimePrimitives];
         if (!directRestore) {
+            _bulk.restorePending = YES;
             return [self fail:[NSString stringWithFormat:
                 @"bulk partial-session restore failed: %@",
                 directError.localizedDescription ?: @"unknown"]
                          code:86 error:error];
         }
+        memset(&_bulk, 0, sizeof(_bulk));
         return YES;
     }
 
     BOOL result = [self performBulkReadSessionTeardownWithError:error];
     if (!result) {
-        // Even when an ordered restore step failed, stop routing reads
-        // through the half torn down cache.
+        // Stop routing reads through the half torn down cache, then make one
+        // best-effort exact restore of both pointers so a failed rearm or ack
+        // step cannot leave a global data pointer at NULL (#263). If recovery
+        // also fails, preserve restorePending so endBulkSessionIfActive (and
+        // ANE teardown) retries instead of treating _bulk.active == NO as clean.
         _bulk.active = NO;
         _bulk.ackReady = NO;
+        NSError *recoveryError = nil;
+        if ([self restoreBulkCachePointersWithError:&recoveryError]) {
+            memset(&_bulk, 0, sizeof(_bulk));
+        } else {
+            _bulk.restorePending = YES;
+            _bulk.pointerUncertain = YES;
+            _bulk.ackPointerUncertain = YES;
+        }
     }
     [self selectRuntimePrimitives];
     return result;

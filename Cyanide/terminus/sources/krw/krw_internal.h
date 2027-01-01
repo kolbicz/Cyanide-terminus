@@ -47,6 +47,10 @@ static const uint32_t KRWExactBindVectorOffset = 0x160U;
 // teardown, then clears the complete structure.
 typedef struct {
     BOOL active;
+    // Global cache data pointers were touched and are not yet proven back at
+    // their saved originals. Survives clearing `active` on teardown failure so
+    // later cleanup calls (including ANE teardown) keep retrying the restore.
+    BOOL restorePending;
     uint64_t control;
     uint64_t originalData;
     uint64_t currentData;

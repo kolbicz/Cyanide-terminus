@@ -1400,7 +1400,9 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 - (BOOL)endBulkSessionIfActiveWithError:(NSError **)error {
     // Socket setup and the demo can temporarily redirect the cache. Restore
     // both pointers before ANE stops or any carrier-owned resources close.
-    return !_bulk.active || [self endBulkReadSessionWithError:error];
+    // Delegate unconditionally: endBulkReadSessionWithError also handles a
+    // session whose active routing was dropped with restorePending still set.
+    return [self endBulkReadSessionWithError:error];
 }
 
 - (BOOL)teardownWithError:(NSError **)error {
