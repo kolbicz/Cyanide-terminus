@@ -6,12 +6,14 @@
 #import "location_sim.h"
 #import "remote_objc.h"
 #import "../TaskRop/RemoteCall.h"
+#import "../kexploit/terminus_duo_selftest.h"
 #import "../LogTextView.h"   // mirror printf into the chain log
 
 #import <Foundation/Foundation.h>
 #import <dlfcn.h>
 #import <math.h>
 #import <pthread.h>
+#import <stdarg.h>
 #import <stdio.h>
 #import <stdlib.h>
 #import <string.h>
@@ -156,6 +158,147 @@ static bool locationsim_host_is_maps(const char *host)
 static const char *locationsim_str_or_null(const char *value)
 {
     return (value && value[0]) ? value : NULL;
+}
+
+// iOS 27 Terminus has no legacy hijack for another process. Every host there
+// is reached with a named Duo session (the kind Powercuff and CarPlay use),
+// one session at a time: the SpringBoard launch first, then the host itself.
+static bool locationsim_duo_hosts_available(void)
+{
+    return TerminusDuoRemoteCallSupported();
+}
+
+// iOS 27: the simulation must run in a process that holds the
+// com.apple.locationd.simulation entitlement. Apple Maps is that host.
+// locationd accepted every call (manager, 12 points, start confirmed) but no
+// app ever saw the simulated fix: the daemon silently ignores clients without
+// the entitlement, itself included. navd is not tried: it never reaches the
+// injected guard and its failed cleanup needs a reboot.
+static const char *const kLocSimDuoHosts[] = {
+    "Maps", NULL
+};
+
+static void locationsim_session_end(void)
+{
+    if (remote_call_duo_session_active()) {
+        TerminusDuoGeneralSessionStop();
+        return;
+    }
+    destroy_remote_call();
+}
+
+static void locationsim_duo_log_line(NSString *line)
+{
+    if (line.length) log_user("%s\n", line.UTF8String);
+}
+
+// A step marker forced to media (F_FULLFSYNC), so the last line survives the
+// kernel panic that may follow a Duo session step.
+static void locationsim_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void locationsim_trace(const char *fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    log_user("%s\n", buf);
+    log_live_flush();
+}
+
+// libproc is in libSystem; the SDK does not expose its headers.
+extern int proc_listpids(uint32_t type, uint32_t typeinfo, void *buffer, int buffersize);
+extern int proc_name(int pid, void *buffer, uint32_t buffersize);
+
+// Current pid of a process by name, 0 when it is gone. Used to tell whether a
+// host daemon survived the Duo session.
+static int locationsim_pid_named(const char *name)
+{
+    if (!name || !name[0]) return 0;
+    pid_t pids[4096];
+    int bytes = proc_listpids(1 /* PROC_ALL_PIDS */, 0, pids, sizeof(pids));
+    int count = bytes > 0 ? bytes / (int)sizeof(pid_t) : 0;
+    for (int i = 0; i < count; i++) {
+        char n[64] = {0};
+        if (pids[i] > 1 && proc_name(pids[i], n, sizeof(n)) > 0 &&
+            strcmp(n, name) == 0) return (int)pids[i];
+    }
+    // A sandboxed app may get a filtered pid list; proc_name still accepts
+    // any PID, so probe the early range where the daemons sit.
+    for (int pid = 2; pid < 1024; pid++) {
+        char n[64] = {0};
+        if (proc_name(pid, n, sizeof(n)) > 0 && strcmp(n, name) == 0) return pid;
+    }
+    return 0;
+}
+
+static void (^locationsim_duo_logger(void))(NSString *)
+{
+    // Always on: the Duo relay lines show how far a session got before a
+    // stall or a restart.
+    return ^(NSString *line) { locationsim_duo_log_line(line); };
+}
+
+// iOS 27 Duo: start the app in the background through FrontBoard's "activate
+// suspended" (the call App Decrypt uses). SBSLaunchApplicationWithIdentifier
+// would bring the app to the foreground and push Cyanide into the background,
+// where its kernel access is torn down; it may also block SpringBoard's held
+// main thread while the launch waits for that same run loop. With the
+// suspended start Cyanide stays in front, and the session ends right after
+// the request so the SpringBoard run loop is free to finish the launch.
+static bool locationsim_launch_app_duo(const char *bundleIdentifier,
+                                       const char *label,
+                                       bool suspended)
+{
+    uint64_t bid = r_cfstr(bundleIdentifier);
+    if (!bid) return false;
+    uint64_t svcClass = r_class("FBSSystemService");
+    uint64_t svc = r_is_objc_ptr(svcClass)
+        ? r_msg2(svcClass, "sharedService", 0, 0, 0, 0) : 0;
+    uint64_t NSNumber = r_class("NSNumber");
+    uint64_t flag = r_is_objc_ptr(NSNumber)
+        ? r_msg2(NSNumber, "numberWithBool:", suspended ? 1 : 0, 0, 0, 0) : 0;
+    uint64_t key = r_cfstr("__ActivateSuspended");
+    uint64_t NSDictionary = r_class("NSDictionary");
+    uint64_t opts = (r_is_objc_ptr(NSDictionary) && r_is_objc_ptr(flag) &&
+                     r_is_objc_ptr(key))
+        ? r_msg2(NSDictionary, "dictionaryWithObject:forKey:", flag, key, 0, 0) : 0;
+    bool ok = false;
+    if (r_is_objc_ptr(svc) && r_is_objc_ptr(opts)) {
+        r_msg2_main(svc, "openApplication:options:withResult:", bid, opts, 0, 0);
+        ok = r_last_main_ok();
+    }
+    locationsim_trace("[LOCSIM] %s launch ok=%d (FBS __ActivateSuspended=%d)",
+                      label, ok, suspended ? 1 : 0);
+    return ok;
+}
+
+// iOS 27 Duo: bring Apple Maps to the front. A background "activate
+// suspended" launch leaves Maps frozen in memory: its main thread never
+// takes the injected guard (10 s timeout, handler retained, reboot latch).
+// A normal activation makes Maps the front app; Cyanide goes to the
+// background for the few seconds the action takes, and its background
+// handler keeps kernel access until the action lock is released. Called
+// before every Maps session.
+static bool locationsim_duo_launch_maps(void)
+{
+    NSString *duoError = nil;
+    if (!TerminusDuoGeneralSessionStartForProcessWithLogger(@"SpringBoard",
+                                                            locationsim_duo_logger(),
+                                                            &duoError)) {
+        locationsim_trace("[LOCSIM] SpringBoard Duo session failed for Maps launch (%s)",
+                          duoError.UTF8String ?: "unknown");
+        return false;
+    }
+    bool requested = locationsim_launch_app_duo("com.apple.Maps", "Maps", false);
+    locationsim_session_end();
+    locationsim_trace("[LOCSIM] Maps launch requested=%d, session closed", requested);
+    if (!requested) return false;
+    // proc_name can't see other apps from the sandbox, so no pid poll here.
+    // A short pause is enough; the Duo session's own allproc lookup finds
+    // Maps (init_host retries while it says "absent from allproc").
+    usleep(1200000);
+    return true;
 }
 
 static bool locationsim_write_arg(uint64_t remoteBuf,
@@ -317,6 +460,24 @@ static bool locationsim_launch_bundle(const char *bundleIdentifier, const char *
     label = locationsim_str_or_null(label);
     if (!label) label = bundleIdentifier;
     if (!bundleIdentifier) return false;
+
+    if (locationsim_duo_hosts_available()) {
+        NSString *duoError = nil;
+        if (!TerminusDuoGeneralSessionStartForProcessWithLogger(@"SpringBoard",
+                                                                locationsim_duo_logger(),
+                                                                &duoError)) {
+            printf("[LOCSIM] SpringBoard Duo session failed while launching %s (%s)\n",
+                   label, duoError.UTF8String ?: "unknown");
+            return false;
+        }
+        printf("[LOCSIM] Duo SpringBoard session open (pid=%d)\n",
+               remote_call_current_pid());
+        bool ok = locationsim_launch_app_duo(bundleIdentifier, label, true);
+        locationsim_session_end();
+        printf("[LOCSIM] Duo SpringBoard session closed\n");
+        usleep(1500000);
+        return ok;
+    }
 
     if (init_remote_call("SpringBoard", false) != 0) {
         printf("[LOCSIM] init_remote_call(SpringBoard) failed while launching %s\n",
@@ -482,9 +643,12 @@ static uint64_t locationsim_build_location(double latitude,
 
 static uint64_t locationsim_new_manager(void)
 {
+    locationsim_trace("[LOCSIM] looking up CLSimulationManager in host");
     uint64_t CLSimulationManager = r_class("CLSimulationManager");
     if (!r_is_objc_ptr(CLSimulationManager)) {
+        locationsim_trace("[LOCSIM] class missing, dlopen CoreLocation");
         locationsim_dlopen_corelocation();
+        locationsim_trace("[LOCSIM] dlopen CoreLocation returned");
         CLSimulationManager = r_class("CLSimulationManager");
     }
     if (!r_is_objc_ptr(CLSimulationManager)) {
@@ -493,6 +657,7 @@ static uint64_t locationsim_new_manager(void)
     }
 
     uint64_t allocated = r_msg2(CLSimulationManager, "alloc", 0, 0, 0, 0);
+    locationsim_trace("[LOCSIM] CLSimulationManager alloc=%s", r_is_objc_ptr(allocated) ? "ok" : "nil");
     uint64_t manager = r_msg2(allocated, "init", 0, 0, 0, 0);
     if (!r_is_objc_ptr(manager)) {
         printf("[LOCSIM] CLSimulationManager init failed\n");
@@ -538,14 +703,14 @@ static double locationsim_clamp(double value, double minValue, double maxValue)
     return value;
 }
 
-static void locationsim_configure_route_manager(uint64_t manager)
+static void locationsim_configure_route_manager(uint64_t manager, int repeatBehavior)
 {
     if (!r_is_objc_ptr(manager)) return;
 
     uint64_t oldDelivery = r_msg2(manager, "locationDeliveryBehavior", 0, 0, 0, 0);
     uint64_t oldRepeat = r_msg2(manager, "locationRepeatBehavior", 0, 0, 0, 0);
 
-    r_msg2(manager, "setLocationRepeatBehavior:", 2, 0, 0, 0);
+    r_msg2(manager, "setLocationRepeatBehavior:", (uint64_t)repeatBehavior, 0, 0, 0);
     locationsim_set_double_property(manager, "setLocationInterval:",
                                     kLocationSimRouteIntervalSeconds);
     locationsim_set_double_property(manager, "setLocationSpeed:", 1.4);
@@ -652,6 +817,30 @@ static bool locationsim_init_host(const char *host, int initTimeoutMS)
                                                                                   timeoutMS) == 0;
     }
 
+    if (locationsim_duo_hosts_available()) {
+        // A freshly launched Maps may not be in allproc yet: retry the lookup
+        // a few times. The engine's own wait for the target thread is 10 s,
+        // so only an "absent from allproc" failure is retried.
+        NSString *duoError = nil;
+        for (int attempt = 0; attempt < 12; attempt++) {
+            duoError = nil;
+            locationsim_trace("[LOCSIM] opening Duo session to %s (attempt %d)",
+                              host, attempt + 1);
+            if (TerminusDuoGeneralSessionStartForProcessWithLogger(@(host),
+                                                                    locationsim_duo_logger(),
+                                                                    &duoError)) {
+                locationsim_trace("[LOCSIM] Duo session to %s opened (pid=%d)",
+                                  host, remote_call_current_pid());
+                return true;
+            }
+            if (![duoError containsString:@"absent from allproc"]) break;
+            usleep(500000);
+        }
+        locationsim_trace("[LOCSIM] Duo session to %s failed (%s)",
+                          host, duoError.UTF8String ?: "unknown");
+        return false;
+    }
+
     if (initTimeoutMS > 0) {
         return init_remote_call_with_first_exception_timeout(host, false, initTimeoutMS) == 0;
     }
@@ -676,35 +865,70 @@ static bool locationsim_apply_to_host(const LocationSimConfig *config,
     }
 
     if (!locationsim_init_host(host, initTimeoutMS)) {
-        printf("[LOCSIM] init_remote_call(%s) failed (%s pid=%u)\n",
-               host,
-               remote_call_init_failure_description(remote_call_last_init_failure()),
-               remote_call_last_init_failure_pid());
+        if (!locationsim_duo_hosts_available())
+            printf("[LOCSIM] init_remote_call(%s) failed (%s pid=%u)\n",
+                   host,
+                   remote_call_init_failure_description(remote_call_last_init_failure()),
+                   remote_call_last_init_failure_pid());
         return false;
     }
+    const int hostPidBefore = remote_call_current_pid();
 
     uint64_t manager = locationsim_new_manager();
+    locationsim_trace("[LOCSIM] host %s manager=%s",
+                      host, r_is_objc_ptr(manager) ? "ok" : "nil");
     bool ok = false;
     if (r_is_objc_ptr(manager)) {
         // Replacement: the previous apply's manager goes first. Whatever its
         // deallocation does, the stop sequence below does anyway.
         locationsim_release_previous_manager(host);
         bool confirmed = locationsim_stop_manager(manager);
-        locationsim_configure_route_manager(manager);
+        locationsim_trace("[LOCSIM] host %s pre-clear confirmed=%d", host, confirmed);
+        // Loop mode (2) delivers the fixes once and then stops locationd's
+        // replay timer, so the real location takes over right after. The
+        // default repeat behavior (1) re-emits the last simulated location
+        // every second until cleared. iOS 27 (Duo) therefore sends one static
+        // fix with repeat 1; the older hosts keep the 12-point loop.
+        const bool duo = locationsim_duo_hosts_available();
+        locationsim_configure_route_manager(manager, duo ? 1 : 2);
+        locationsim_trace("[LOCSIM] host %s route configured", host);
 
         double radiusMeters = 0.0;
         bool appendsConfirmed = true;
-        size_t routePoints = locationsim_append_loop_locations(manager,
-                                                               config,
-                                                               &radiusMeters,
-                                                               &appendsConfirmed);
+        size_t routePoints = 0;
+        if (duo) {
+            uint64_t location = locationsim_build_location(config->latitude,
+                                                           config->longitude,
+                                                           config->altitude,
+                                                           config->horizontalAccuracy,
+                                                           config->verticalAccuracy,
+                                                           0.0, 0.0, true);
+            if (r_is_objc_ptr(location)) {
+                r_msg2(manager, "appendSimulatedLocation:", location, 0, 0, 0);
+                if (r_last_call_ok()) {
+                    locationsim_release_owned(location);
+                    routePoints = 1;
+                } else {
+                    appendsConfirmed = false;
+                }
+            }
+        } else {
+            routePoints = locationsim_append_loop_locations(manager,
+                                                            config,
+                                                            &radiusMeters,
+                                                            &appendsConfirmed);
+        }
         confirmed = appendsConfirmed && confirmed;
+        locationsim_trace("[LOCSIM] host %s appended %zu points confirmed=%d",
+                          host, routePoints, confirmed);
         bool started = false;   // start attempted: the manager may be running
         if (routePoints > 0) {
             r_msg2(manager, "flush", 0, 0, 0, 0);
             confirmed = r_last_call_ok() && confirmed;
+            locationsim_trace("[LOCSIM] host %s sending startLocationSimulation", host);
             r_msg2(manager, "startLocationSimulation", 0, 0, 0, 0);
             confirmed = r_last_call_ok() && confirmed;
+            locationsim_trace("[LOCSIM] host %s start returned confirmed=%d", host, confirmed);
             started = true;
             locationsim_notify_timezone();
             // The start was SENT: the manager may be running. Reporting failure
@@ -740,13 +964,39 @@ static bool locationsim_apply_to_host(const LocationSimConfig *config,
         }
     }
 
-    destroy_remote_call();
+    locationsim_session_end();
+    if (locationsim_duo_hosts_available()) {
+        usleep(1500000);
+        int pidAfter = locationsim_pid_named(host);
+        // proc_name can't see other apps from the sandbox: 0 means unknown.
+        locationsim_trace("[LOCSIM] host %s session pid=%d, proc_name after=%d%s",
+                          host, hostPidBefore, pidAfter,
+                          (pidAfter > 0 && pidAfter != hostPidBefore) ? " (RESTARTED)" : "");
+    }
     return ok;
 }
 
 bool locationsim_apply_static(const LocationSimConfig *config)
 {
     if (!config) return false;
+    if (locationsim_duo_hosts_available()) {
+        bool anyOK = false;
+        for (size_t i = 0; kLocSimDuoHosts[i]; i++) {
+            const char *host = kLocSimDuoHosts[i];
+            if (strcmp(host, "Maps") == 0 && !locationsim_duo_launch_maps()) {
+                locationsim_trace("[LOCSIM] Maps could not be started in the background");
+            }
+            LocationSimConfig hostConfig = *config;
+            hostConfig.hostProcess = host;
+            hostConfig.launchHost = false;
+            bool ok = locationsim_apply_to_host(&hostConfig, host, false, 0);
+            locationsim_trace("[LOCSIM] duo host %s result=%s",
+                              host, ok ? "ok" : "failed");
+            anyOK = anyOK || ok;
+            if (ok) break;
+        }
+        return anyOK;
+    }
     return locationsim_apply_to_host(config,
                                      locationsim_host_or_default(config->hostProcess),
                                      config->launchHost,
@@ -759,6 +1009,7 @@ bool locationsim_apply_strict_hosts(const LocationSimConfig *config)
         printf("[LOCSIM] invalid strict config\n");
         return false;
     }
+    if (locationsim_duo_hosts_available()) return locationsim_apply_static(config);
 
     const char *primary = locationsim_host_or_default(config->hostProcess);
     bool anyOK = false;
@@ -807,10 +1058,11 @@ static bool locationsim_stop_in_host(const char *hostProcess, bool launchHost, i
     }
 
     if (!locationsim_init_host(host, initTimeoutMS)) {
-        printf("[LOCSIM] init_remote_call(%s) failed for stop (%s pid=%u)\n",
-               host,
-               remote_call_init_failure_description(remote_call_last_init_failure()),
-               remote_call_last_init_failure_pid());
+        if (!locationsim_duo_hosts_available())
+            printf("[LOCSIM] init_remote_call(%s) failed for stop (%s pid=%u)\n",
+                   host,
+                   remote_call_init_failure_description(remote_call_last_init_failure()),
+                   remote_call_last_init_failure_pid());
         return false;
     }
 
@@ -833,12 +1085,27 @@ static bool locationsim_stop_in_host(const char *hostProcess, bool launchHost, i
         }
     }
 
-    destroy_remote_call();
+    locationsim_session_end();
     return ok;
 }
 
 bool locationsim_stop(const char *hostProcess, bool launchHost)
 {
+    if (locationsim_duo_hosts_available()) {
+        bool anyOK = false;
+        for (size_t i = 0; kLocSimDuoHosts[i]; i++) {
+            const char *host = kLocSimDuoHosts[i];
+            if (strcmp(host, "Maps") == 0 && !locationsim_duo_launch_maps()) {
+                locationsim_trace("[LOCSIM] Maps could not be started for the restore");
+            }
+            bool ok = locationsim_stop_in_host(host, false, 0);
+            locationsim_trace("[LOCSIM] duo stop host %s result=%s",
+                              host, ok ? "ok" : "failed");
+            anyOK = anyOK || ok;
+            if (ok) break;
+        }
+        return anyOK;
+    }
     const char *primary = locationsim_host_or_default(hostProcess);
     bool primaryOk = locationsim_stop_in_host(primary, launchHost, 0);
     bool locationdOk = false;
@@ -866,6 +1133,7 @@ bool locationsim_stop(const char *hostProcess, bool launchHost)
 
 bool locationsim_stop_strict_hosts(const char *hostProcess, bool launchHost)
 {
+    if (locationsim_duo_hosts_available()) return locationsim_stop(hostProcess, launchHost);
     const char *primary = locationsim_host_or_default(hostProcess);
     bool anyOK = locationsim_stop(primary, launchHost);
 
