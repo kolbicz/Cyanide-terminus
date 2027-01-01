@@ -10,7 +10,7 @@ the way the app decides at run time:
   manifest profile with a supported ANE carrier plan (the same rule as
   TerminusExperimentalEntry() in terminus_backend.m). Needs the opt-in.
 - "Beta: file tools": an iOS 27 beta build; kernel access and tools that
-  change files, no tweaks.
+  change files; tweaks only after the live proof in a run passes.
 - "Blocked: ...": everything else, with the reason.
 
 The allowlist is not parsed; it is compiled from terminus_backend.m into
@@ -199,6 +199,9 @@ def verdict(r):
     if rep == "problem":
         return "problem", "Known problem"
     if state in ("Beta: file tools", "Dynamic: file tools"):
+        # Cyanide can still turn tweaks on there, after its own check in a run.
+        if rep == "tweaks":
+            return "works", "Tweaks work"
         return "files", "File tools work" if rep else "File tools only, not tested yet"
     opt_in = " in Experimental mode" if state == "Experimental" else ""
     if rep == "tweaks":

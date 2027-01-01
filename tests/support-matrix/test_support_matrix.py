@@ -32,7 +32,8 @@ class SupportMatrix(unittest.TestCase):
             with self.subTest(pair=(r["machine"], r["build"])):
                 self.assertEqual(kind == "no", r["state"].startswith("Blocked"))
                 if kind == "works":
-                    self.assertIn(r["state"], ("Supported", "Experimental"))
+                    # A beta build can turn tweaks on after the live proof in a run.
+                    self.assertIn(r["state"], ("Supported", "Experimental", "Beta: file tools"))
 
     def test_finder_lists_every_pair_once(self):
         finder = self.text.split("## Find your device")[1].split("## All devices by iOS version")[0]
