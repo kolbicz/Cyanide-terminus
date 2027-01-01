@@ -1723,6 +1723,14 @@ Apple 已在 iOS 27.3 中修复了 Cyanide 所依赖的 Apple 神经网络引擎
 		<string>Cyanide 将忽略静态 RemoteCall 偏移表，并在下次运行时通过只读的实时内核验证推导所有偏移。任何一项验证失败时，会话与插件都不会启用。在 A13 上，通过验证的插件通过 A13 Legacy 运行。开启此项还会重置此设备/系统版本已保存的动态启用状态。请发送日志或使用“拷贝实时偏移报告”。</string>
 		<key>Live Offset Report Copied</key>
 		<string>已拷贝实时偏移报告</string>
+		<key>No Beta Expiry Alert</key>
+		<string>关闭测试版过期提醒</string>
+		<key>Stop an old iOS beta from asking for an update at every unlock</key>
+		<string>旧的 iOS 测试版不再在每次解锁时要求更新</string>
+		<key>When an iOS beta has expired, it shows "A new iOS update is available" each time you unlock. This tweak turns that alert off until the next respring. It doesn't block updates: use Block Updates in Settings for that. It isn't confirmed on a device yet.</key>
+		<string>iOS 测试版过期后，每次解锁都会显示“有新的 iOS 更新可用”。此插件会关闭该提醒，直到下次注销。它不会阻止更新：如需阻止更新，请使用“设置”中的“阻止更新”。此功能尚未在真机上确认。</string>
+		<key>Only iOS betas expire, so there is nothing to change here.</key>
+		<string>只有 iOS 测试版会过期，因此这里没有可更改的内容。</string>
 		<key>Spotlight Dismiss</key>
 		<string>自动关闭聚焦搜索</string>
 		<key>Go home from a search result, not back to the search</key>

@@ -12,6 +12,7 @@
 #import <unistd.h>
 #import "../LogTextView.h"
 #import "sb_walk.h"
+#import "cylinder_home.h"
 #import "preference_switches.h"
 #import <errno.h>
 #import <signal.h>
@@ -46,7 +47,7 @@ static bool ds_use_applib_a13_fastpath(void)
 // Numbers are hex strings: signed IMPs don't fit a plist integer.
 static NSString *const kDSJournalKey = @"CyanideSpringBoardUndo";
 static NSString *const kDSTweakNames[DSTweakCount] = {
-    @"applib", @"flyin", @"dots", @"wake", @"backlight", @"doubletap", @"drag", @"dockbg", @"pagedots", @"todayview", @"spotlight",
+    @"applib", @"flyin", @"dots", @"wake", @"backlight", @"doubletap", @"drag", @"dockbg", @"pagedots", @"todayview", @"spotlight", @"betaexpiry",
 };
 static int g_ds_journal_tweak = -1;
 
@@ -974,6 +975,23 @@ static uint64_t ds_root_folder_view(void)
     return r_is_objc_ptr(rootView) ? rootView : 0;
 }
 
+// That one, and the other screen's on an iPhone Duo: each has its own. The main one comes first.
+enum { kDSMaxHomes = 8 };
+static int ds_root_folder_views(uint64_t out[kDSMaxHomes])
+{
+    int count = 0;
+    uint64_t first = ds_root_folder_view();
+    if (first) out[count++] = first;
+    CylHome homes[kDSMaxHomes];
+    const int found = cyl_find_homes(homes, kDSMaxHomes);
+    for (int i = 0; i < found && count < kDSMaxHomes; i++) {
+        bool known = !r_is_objc_ptr(homes[i].folderView);
+        for (int j = 0; j < count; j++) known = known || out[j] == homes[i].folderView;
+        if (!known) out[count++] = homes[i].folderView;
+    }
+    return count;
+}
+
 static uint64_t ds_dock_view(void)
 {
     uint64_t rootView = ds_root_folder_view();
@@ -1408,9 +1426,8 @@ static bool ds_set_view_masked(uint64_t view, bool masked)
     return ok && r_last_main_ok();
 }
 
-static bool ds_set_page_dots_hidden(bool hidden)
+static bool ds_set_page_dots_hidden_in(uint64_t rootView, bool hidden, bool main)
 {
-    uint64_t rootView = ds_root_folder_view();
     uint64_t accessory = rootView && r_responds_main(rootView, "scrollAccessoryView")
         ? r_msg2_main(rootView, "scrollAccessoryView", 0, 0, 0, 0) : 0;
     // SpringBoard's own way to the dots inside the page control. Not -[
@@ -1421,6 +1438,8 @@ static bool ds_set_page_dots_hidden(bool hidden)
     if (r_is_objc_ptr(dots)) ds_read_class_name(dots, name, sizeof(name));
     printf("[DST:PAGEDOTS] %s 0x%llx hidden=%d\n", name[0] ? name : "none", dots, hidden);
     if (!strstr(name, "Indicator")) {
+        // Another screen without dots has nothing to hide.
+        if (!main && !dots) return r_last_main_ok();
         log_user("[PAGEDOTS] This iOS version draws the page dots in a way Cyanide doesn't know. Nothing was changed.\n");
         return false;
     }
@@ -1431,9 +1450,17 @@ static bool ds_set_page_dots_hidden(bool hidden)
     return ok && r_last_main_ok();
 }
 
-static uint64_t ds_page_slider(void)
+static bool ds_set_page_dots_hidden(bool hidden)
 {
-    uint64_t rootView = ds_root_folder_view();
+    uint64_t views[kDSMaxHomes];
+    const int count = ds_root_folder_views(views);
+    bool ok = ds_set_page_dots_hidden_in(count ? views[0] : 0, hidden, true);
+    for (int i = 1; i < count; i++) ok = ds_set_page_dots_hidden_in(views[i], hidden, false) && ok;
+    return ok;
+}
+
+static uint64_t ds_page_slider(uint64_t rootView)
+{
     uint64_t accessory = rootView && r_responds_main(rootView, "scrollAccessoryView")
         ? r_msg2_main(rootView, "scrollAccessoryView", 0, 0, 0, 0) : 0;
     return r_is_objc_ptr(accessory) && r_responds_main(accessory, "showsGlassBackground") &&
@@ -1477,17 +1504,22 @@ static bool ds_own_method(const char *className, const char *superName, const ch
 // the button would open Search.
 static bool ds_show_page_slider(void)
 {
-    uint64_t slider = ds_page_slider();
-    uint64_t control = slider ? r_msg2_main(slider, "pageControl", 0, 0, 0, 0) : 0;
-    if (!slider || !ds_own_method("SBIconListPageControl", "UIPageControl", "setBackgroundStyle:")) {
+    uint64_t views[kDSMaxHomes];
+    const int count = ds_root_folder_views(views);
+    if (!count || !ds_page_slider(views[0]) || !ds_own_method("SBIconListPageControl", "UIPageControl", "setBackgroundStyle:")) {
         log_user("[PAGEDOTS] This iOS version can't keep the empty slider on screen. The dots are hidden.\n");
         return false;
     }
-    if (!ds_page_slider_shown(slider)) {
-        r_msg2_main(control, "setBackgroundStyle:", 1, 0, 0, 0);
-        r_msg2_main(slider, "setShowsGlassBackground:", 1, 0, 0, 0);
+    bool shown = true;
+    for (int i = 0; i < count; i++) {
+        uint64_t slider = ds_page_slider(views[i]);
+        if (!slider) continue;
+        if (!ds_page_slider_shown(slider)) {
+            r_msg2_main(r_msg2_main(slider, "pageControl", 0, 0, 0, 0), "setBackgroundStyle:", 1, 0, 0, 0);
+            r_msg2_main(slider, "setShowsGlassBackground:", 1, 0, 0, 0);
+        }
+        shown = ds_page_slider_shown(slider) && r_last_main_ok() && shown;
     }
-    bool shown = ds_page_slider_shown(slider) && r_last_main_ok();
     bool stays = shown && ds_force_method_zero("SBIconListPageControl", "setBackgroundStyle:") &&
                  ds_force_method_zero("SBFolderScrollAccessoryView", "setShowsGlassBackground:");
     printf("[DST:PAGEDOTS] slider shown=%d stays=%d\n", shown, stays);
@@ -1497,11 +1529,15 @@ static bool ds_show_page_slider(void)
 // The setters work again: SpringBoard decides.
 static void ds_release_page_slider(void)
 {
-    uint64_t rootView = ds_root_folder_view(), slider = ds_page_slider();
-    uint64_t control = slider ? r_msg2_main(slider, "pageControl", 0, 0, 0, 0) : 0;
-    if (!control || !r_responds_main(rootView, "updatePageControlConfiguration")) return;
-    r_msg2_main(control, "setBackgroundStyle:", r_msg2_main(control, "actsAsButton", 0, 0, 0, 0) & 0xff, 0, 0, 0);
-    r_msg2_main(rootView, "updatePageControlConfiguration", 0, 0, 0, 0);
+    uint64_t views[kDSMaxHomes];
+    const int count = ds_root_folder_views(views);
+    for (int i = 0; i < count; i++) {
+        uint64_t slider = ds_page_slider(views[i]);
+        uint64_t control = slider ? r_msg2_main(slider, "pageControl", 0, 0, 0, 0) : 0;
+        if (!control || !r_responds_main(views[i], "updatePageControlConfiguration")) continue;
+        r_msg2_main(control, "setBackgroundStyle:", r_msg2_main(control, "actsAsButton", 0, 0, 0, 0) & 0xff, 0, 0, 0);
+        r_msg2_main(views[i], "updatePageControlConfiguration", 0, 0, 0, 0);
+    }
 }
 
 bool springboard_tweak_hide_page_dots_in_session(bool showSlider)
@@ -1509,9 +1545,14 @@ bool springboard_tweak_hide_page_dots_in_session(bool showSlider)
     // The option was changed, or SpringBoard has made a new Home Screen while
     // the setters do nothing: start again from SpringBoard's own state.
     if (springboard_tweak_undo_pending(DSTweakPageDots)) {
-        uint64_t slider = ds_page_slider();
-        bool redo = slider && (showSlider ? !ds_page_slider_shown(slider)
-                                          : (r_msg2_main(slider, "showsGlassBackground", 0, 0, 0, 0) & 0xff) != 0);
+        uint64_t views[kDSMaxHomes];
+        const int count = ds_root_folder_views(views);
+        bool redo = false;
+        for (int i = 0; i < count && !redo; i++) {
+            uint64_t slider = ds_page_slider(views[i]);
+            redo = slider && (showSlider ? !ds_page_slider_shown(slider)
+                                         : (r_msg2_main(slider, "showsGlassBackground", 0, 0, 0, 0) & 0xff) != 0);
+        }
         if (redo && !springboard_tweak_undo_in_session(DSTweakPageDots)) return false;
     }
     springboard_journal_begin(DSTweakPageDots);
@@ -1530,6 +1571,21 @@ bool springboard_tweak_today_view_moved_pages(void)
     return moved;
 }
 
+// 1 if it's as wanted now, 0 if not, -1 if it isn't a page there.
+static int ds_set_today_view_hidden_in(uint64_t root, bool hidden)
+{
+    if (!r_msg2_main(root, "leadingCustomViewController", 0, 0, 0, 0)) return r_last_main_ok() ? -1 : 0;
+    bool now = (r_msg2_main(root, "isLeadingCustomViewPageHidden", 0, 0, 0, 0) & 0xff) != 0;
+    if (!r_last_main_ok()) return 0;
+    if (now != hidden) {
+        g_ds_today_moved_pages = true;
+        r_msg2_main(root, "setLeadingCustomViewPageHidden:", hidden, 0, 0, 0);
+        now = (r_msg2_main(root, "isLeadingCustomViewPageHidden", 0, 0, 0, 0) & 0xff) != 0;
+    }
+    printf("[DST:TODAY] hidden=%d wanted=%d\n", now, hidden);
+    return r_last_main_ok() && now == hidden;
+}
+
 // -[SBRootFolderController setLeadingCustomViewPageHidden:] does all of it, both
 // ways: it removes the page, goes to the first icon page if the Today View is
 // open, and lays out the pages and their dots again. Nothing in SpringBoard of
@@ -1544,28 +1600,35 @@ static bool ds_set_today_view_hidden(bool hidden)
         log_user("[TODAY] This iOS version doesn't let Cyanide remove the Today View page. Nothing was changed.\n");
         return false;
     }
-    if (!r_msg2_main(root, "leadingCustomViewController", 0, 0, 0, 0)) {
-        if (!r_last_main_ok()) return false;
-        // There SpringBoard slides it over the Home Screen instead.
-        if (hidden) log_user("[TODAY] The Today View isn't a page of the Home Screen on this device, so it can't be removed. Nothing was changed.\n");
-        return !hidden;
+    // An iPhone Duo's other screen has pages of its own. Its view knows their controller.
+    uint64_t views[kDSMaxHomes], roots[kDSMaxHomes + 1] = { root };
+    const int count = ds_root_folder_views(views);
+    int known = 1, pages = 0;
+    for (int i = 0; i < count; i++) {
+        uint64_t other = r_responds_main(views[i], "delegate") ? r_msg2_main(views[i], "delegate", 0, 0, 0, 0) : 0;
+        if (!r_is_objc_ptr(other) || other == root || !r_responds_main(other, "setLeadingCustomViewPageHidden:") ||
+            !r_responds_main(other, "isLeadingCustomViewPageHidden") || !r_responds_main(other, "leadingCustomViewController")) continue;
+        roots[known++] = other;
     }
-    bool now = (r_msg2_main(root, "isLeadingCustomViewPageHidden", 0, 0, 0, 0) & 0xff) != 0;
+    bool ok = true;
+    for (int i = 0; i < known; i++) {
+        const int result = ds_set_today_view_hidden_in(roots[i], hidden);
+        if (result >= 0) pages++;
+        ok = result != 0 && ok;
+    }
     if (!r_last_main_ok()) return false;
-    if (now != hidden) {
-        g_ds_today_moved_pages = true;
-        r_msg2_main(root, "setLeadingCustomViewPageHidden:", hidden, 0, 0, 0);
-        now = (r_msg2_main(root, "isLeadingCustomViewPageHidden", 0, 0, 0, 0) & 0xff) != 0;
-    }
-    printf("[DST:TODAY] hidden=%d wanted=%d\n", now, hidden);
-    return r_last_main_ok() && now == hidden;
+    // There SpringBoard slides it over the Home Screen instead.
+    if (!pages && hidden) log_user("[TODAY] The Today View isn't a page of the Home Screen on this device, so it can't be removed. Nothing was changed.\n");
+    return ok && (pages > 0 || !hidden);
 }
 
 static void ds_update_dot_count(void)
 {
-    uint64_t rootView = ds_root_folder_view();
-    if (rootView && r_responds_main(rootView, "_updatePageControlNumberOfPages"))
-        r_msg2_main(rootView, "_updatePageControlNumberOfPages", 0, 0, 0, 0);
+    uint64_t views[kDSMaxHomes];
+    const int count = ds_root_folder_views(views);
+    for (int i = 0; i < count; i++)
+        if (r_responds_main(views[i], "_updatePageControlNumberOfPages"))
+            r_msg2_main(views[i], "_updatePageControlNumberOfPages", 0, 0, 0, 0);
 }
 
 // The Today View has no dot, so SpringBoard takes it off the page count for the
@@ -1623,6 +1686,36 @@ bool springboard_tweak_no_spotlight_return_in_session(void)
     if (reached && found == 0)
         log_user("[SPOTLIGHT] This device or iOS version doesn't return to Spotlight in a way Cyanide can change. Nothing was changed.\n");
     return found > 0 && done == found;
+}
+
+// Once a beta has expired, -[SBDeveloperBuildExpirationTrigger
+// showDeveloperBuildExpirationAlertIfNecessaryFromLockscreen:toLauncher:] asks for
+// an update at every unlock. It does nothing without a date, as on a final iOS.
+// Undone from the journal, which keeps the date's address; the trigger's reference
+// to it isn't released, so the date stays valid.
+bool springboard_tweak_no_beta_expiry_in_session(void)
+{
+    springboard_journal_begin(DSTweakBetaExpiry);
+    uint64_t app = r_msg2_main(r_class("UIApplication"), "sharedApplication", 0, 0, 0, 0);
+    uint64_t trigger = r_is_objc_ptr(app) ? r_ivar_value(app, "_developerBuildExpirationTrigger") : 0;
+    char name[96] = "";
+    if (r_is_objc_ptr(trigger)) ds_read_class_name(trigger, name, sizeof(name));
+    if (!strstr(name, "ExpirationTrigger")) {
+        printf("[DST:BETA] trigger=%s\n", name[0] ? name : "none");
+        if (r_last_main_ok())
+            log_user("[BETA] This iOS version reminds you of updates in a way Cyanide doesn't know. Nothing was changed.\n");
+        return false;
+    }
+    const uint64_t cls = ds_object_class(trigger), date = r_ivar_value(trigger, "_expirationDate");
+    printf("[DST:BETA] trigger=0x%llx date=0x%llx\n", trigger, date);
+    if (!date) {
+        // Off already, or nothing to expire. A missing field or a lost connection also reads as 0.
+        if (!cls || !ds_resolve_ivar_target(trigger, cls, "_expirationDate")) return false;
+        if (!springboard_tweak_undo_pending(DSTweakBetaExpiry))
+            log_user("[BETA] This iOS has no expiry date, so there is no alert to turn off.\n");
+        return true;
+    }
+    return ds_poke_pointer_ivar(trigger, cls, "_expirationDate", 0);
 }
 
 bool springboard_tweak_hide_new_app_dots_in_session(void)

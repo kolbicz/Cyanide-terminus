@@ -19,12 +19,22 @@ enum { kHeights = 2 };
 
 static uint64_t homebar_settings(void)
 {
-    uint64_t cls = r_class("MTLumaDodgePillSettings");
+    uint64_t cls = r_class("MTLumaDodgePillSettings"), domain = r_class("MTLumaDodgePillDomain");
     uint64_t settings = r_responds(cls, "sharedInstance") ? r_msg2_main(cls, "sharedInstance", 0, 0, 0, 0) : 0;
+    // The same object, in case a beta has no shortcut to it.
+    if (!r_is_objc_ptr(settings) && r_responds(domain, "rootSettings"))
+        settings = r_msg2_main(domain, "rootSettings", 0, 0, 0, 0);
     bool usable = r_is_objc_ptr(settings);
     for (int i = 0; usable && i < kHeights; i++)
         usable = r_responds(settings, kGetters[i]) && r_responds(settings, kSetters[i]);
-    if (!usable) log_user("[HOME BAR] This iOS version keeps the home bar's size elsewhere. Nothing was changed.\n");
+    if (!usable) {
+        printf("[HOME BAR] class=%d domain=%d settings=%d", r_is_objc_ptr(cls), r_is_objc_ptr(domain), r_is_objc_ptr(settings));
+        static const char * const kSigns[] = { "phoneHeight", "setPhoneHeight:", "padHeight", "setPadHeight:", "height", "setHeight:" };
+        for (size_t i = 0; r_is_objc_ptr(settings) && i < sizeof(kSigns) / sizeof(kSigns[0]); i++)
+            printf(" %s=%d", kSigns[i], r_responds(settings, kSigns[i]));
+        printf("\n");
+        log_user("[HOME BAR] This iOS version keeps the home bar's size elsewhere. Nothing was changed.\n");
+    }
     return usable ? settings : 0;
 }
 

@@ -23,7 +23,11 @@ CODE = r"""
 #include <assert.h>
 enum { DSTweakTodayView };
 static int state, calls, marks; static bool old, none, stuck, lost;
-enum { CLS = 1, IC, MGR, ROOT, PAGE, VIEW };
+typedef struct { uint64_t folderView; } CylHome;
+enum { kDSMaxHomes = 8 };
+enum { CLS = 1, IC, MGR, ROOT, PAGE, VIEW, VIEW2 = 50, ROOT2 };
+static int duo, state2, calls2, counted2; static bool none2, stuck2;
+int cyl_find_homes(CylHome *h, int cap) { h[0].folderView = VIEW; h[1].folderView = VIEW2; return duo ? 2 : 1; }
 static int forced, counted;
 uint64_t ds_root_folder_view(void) { return VIEW; }
 bool ds_force_method_zero(const char *c, const char *s) {
@@ -41,13 +45,18 @@ uint64_t r_msg2_main(uint64_t o, const char *s, uint64_t a, uint64_t b, uint64_t
     if (!strcmp(s, "sharedInstance")) return IC;
     if (!strcmp(s, "iconManager")) return MGR;
     if (!strcmp(s, "rootFolderController")) return ROOT;
-    if (!strcmp(s, "_updatePageControlNumberOfPages")) { assert(o == VIEW && forced > counted); counted++; return 0; }
+    if (!strcmp(s, "_updatePageControlNumberOfPages")) { if (o == VIEW2) { counted2++; return 0; } assert(o == VIEW && forced > counted); counted++; return 0; }
+    if (!strcmp(s, "delegate")) return o == VIEW2 ? ROOT2 : ROOT;
+    if (o == ROOT2) {
+        if (!strcmp(s, "leadingCustomViewController")) return none2 ? 0 : PAGE;
+        if (!strcmp(s, "isLeadingCustomViewPageHidden")) return state2;
+        calls2++; if (!stuck2) state2 = (int)a; return 0; }
     assert(o == ROOT);
     if (!strcmp(s, "leadingCustomViewController")) return none ? 0 : PAGE;
     if (!strcmp(s, "isLeadingCustomViewPageHidden")) return state;
     assert(!strcmp(s, "setLeadingCustomViewPageHidden:") && a != state);
     calls++; if (!stuck) state = (int)a; return 0; }
-""" + "static bool g_ds_today_moved_pages = false;\n" + fn("bool springboard_tweak_today_view_moved_pages(void)") + fn("static bool ds_set_today_view_hidden(bool hidden)") + fn("static void ds_update_dot_count(void)") + fn("static void ds_fix_dots_without_today_view(void)") + fn("bool springboard_tweak_disable_today_view_in_session(void)") + r"""
+""" + "static bool g_ds_today_moved_pages = false;\n" + fn("bool springboard_tweak_today_view_moved_pages(void)") + fn("static int ds_root_folder_views(uint64_t out[kDSMaxHomes])") + fn("static int ds_set_today_view_hidden_in(uint64_t root, bool hidden)") + fn("static bool ds_set_today_view_hidden(bool hidden)") + fn("static void ds_update_dot_count(void)") + fn("static void ds_fix_dots_without_today_view(void)") + fn("bool springboard_tweak_disable_today_view_in_session(void)") + r"""
 #define on springboard_tweak_disable_today_view_in_session
 #define moved springboard_tweak_today_view_moved_pages
 int main(void) {
@@ -61,6 +70,13 @@ int main(void) {
     none = true; assert(!on() && !calls && !moved());        // an overlay there, not a page
     assert(ds_set_today_view_hidden(false) && !calls);
     assert(forced == 2 && counted == 2);                     // the dots: only after the page is gone
+    // An iPhone Duo: both screens, each with its own pages; undone on both.
+    none = false; duo = 1; state = state2 = calls = calls2 = 0;
+    assert(on() && state == 1 && state2 == 1 && calls2 == 1 && counted2 == 1);
+    assert(ds_set_today_view_hidden(false) && !state && !state2);
+    none2 = true; calls2 = 0; assert(on() && state == 1 && !calls2); none2 = false;
+    stuck2 = true; assert(!on()); stuck2 = false;             // one screen still shows it
+    none = true; state2 = 0; assert(on() && state2 == 1);     // a page on the other screen only
     puts("today view ok"); }
 """
 with tempfile.TemporaryDirectory() as tmp:

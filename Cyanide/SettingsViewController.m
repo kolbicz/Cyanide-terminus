@@ -505,6 +505,7 @@ static NSString * const kSettingsPowercuffNominalNoticeShown = @"cyanide.powercu
 NSString * const kSettingsDSDisableAppLibrary = @"DSDisableAppLibrary";
 NSString * const kSettingsDSDisableTodayView = @"DSDisableTodayView";
 NSString * const kSettingsDSNoSpotlightReturn = @"DSNoSpotlightReturn";
+NSString * const kSettingsDSNoBetaExpiry = @"DSNoBetaExpiry";
 NSString * const kSettingsDSDisableIconFlyIn  = @"DSDisableIconFlyIn";
 NSString * const kSettingsDSHideNewAppDots    = @"DSHideNewAppDots";
 NSString * const kSettingsDSHideDockBackground = @"DSHideDockBackground";
@@ -1772,6 +1773,7 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsDSDisableAppLibrary,
             kSettingsDSDisableTodayView,
             kSettingsDSNoSpotlightReturn,
+            kSettingsDSNoBetaExpiry,
             kSettingsDSDisableIconFlyIn,
             kSettingsDSHideNewAppDots,
             kSettingsDSHideDockBackground,
@@ -2109,6 +2111,7 @@ static NSArray<NSString *> *settings_rc_backed_tweak_keys(void)
             kSettingsDSDisableAppLibrary,
             kSettingsDSDisableTodayView,
             kSettingsDSNoSpotlightReturn,
+            kSettingsDSNoBetaExpiry,
             kSettingsDSDisableIconFlyIn,
             kSettingsDSHideNewAppDots,
             kSettingsDSHideDockBackground,
@@ -5476,6 +5479,7 @@ static BOOL settings_springboard_tweaks_should_run(NSUserDefaults *d, BOOL pendi
         kSettingsDSDisableAppLibrary,
         kSettingsDSDisableTodayView,
         kSettingsDSNoSpotlightReturn,
+        kSettingsDSNoBetaExpiry,
         kSettingsDSDisableIconFlyIn,
         kSettingsDSHideNewAppDots,
         kSettingsDSHideDockBackground,
@@ -5506,6 +5510,7 @@ typedef struct {
     bool disableAppLibrary;
     bool disableTodayView;
     bool noSpotlightReturn;
+    bool noBetaExpiry;
     bool disableIconFlyIn;
     bool hideNewAppDots;
     bool hideDockBackground;
@@ -5526,6 +5531,7 @@ static void settings_mark_springboard_tweak_results(NSUserDefaults *d, SettingsS
     mark(kSettingsDSDisableAppLibrary, result.disableAppLibrary);
     mark(kSettingsDSDisableTodayView, result.disableTodayView);
     mark(kSettingsDSNoSpotlightReturn, result.noSpotlightReturn);
+    mark(kSettingsDSNoBetaExpiry, result.noBetaExpiry);
     mark(kSettingsDSDisableIconFlyIn, result.disableIconFlyIn);
     mark(kSettingsDSHideNewAppDots, result.hideNewAppDots);
     mark(kSettingsDSHideDockBackground, result.hideDockBackground);
@@ -5542,6 +5548,7 @@ static bool settings_springboard_tweaks_result_all_ok(SettingsSpringBoardTweaksR
            result.disableAppLibrary &&
            result.disableTodayView &&
            result.noSpotlightReturn &&
+           result.noBetaExpiry &&
            result.disableIconFlyIn &&
            result.hideNewAppDots &&
            result.hideDockBackground &&
@@ -5559,6 +5566,7 @@ static NSDictionary<NSString *, NSNumber *> *settings_springboard_tweak_ids(void
         kSettingsDSDisableAppLibrary:      @(DSTweakAppLibrary),
         kSettingsDSDisableTodayView:       @(DSTweakTodayView),
         kSettingsDSNoSpotlightReturn:       @(DSTweakSpotlightReturn),
+        kSettingsDSNoBetaExpiry:       @(DSTweakBetaExpiry),
         kSettingsDSDisableIconFlyIn:       @(DSTweakIconFlyIn),
         kSettingsDSHideNewAppDots:         @(DSTweakNewAppDots),
         kSettingsDSHideDockBackground:     @(DSTweakDockBackground),
@@ -5588,6 +5596,7 @@ static const char *settings_springboard_tweak_title(NSString *key)
         kSettingsDSDisableAppLibrary: @"Disable App Library",
         kSettingsDSDisableTodayView: @"Disable Today View",
         kSettingsDSNoSpotlightReturn: @"Spotlight Dismiss",
+        kSettingsDSNoBetaExpiry: @"No Beta Expiry Alert",
         kSettingsDSDisableIconFlyIn: @"Disable Icon Fly-In",
         kSettingsDSHideNewAppDots: @"Hide New App Dots",
         kSettingsDSHideDockBackground: @"Hide Dock Background",
@@ -5631,6 +5640,7 @@ static SettingsSpringBoardTweaksResult settings_apply_springboard_tweaks_from_de
     BOOL disableAppLibrary = on(kSettingsDSDisableAppLibrary);
     BOOL disableTodayView = on(kSettingsDSDisableTodayView);
     BOOL noSpotlightReturn = on(kSettingsDSNoSpotlightReturn);
+    BOOL noBetaExpiry = on(kSettingsDSNoBetaExpiry);
     BOOL disableIconFlyIn = on(kSettingsDSDisableIconFlyIn);
     BOOL hideNewAppDots = on(kSettingsDSHideNewAppDots);
     BOOL hideDockBackground = on(kSettingsDSHideDockBackground);
@@ -5643,6 +5653,7 @@ static SettingsSpringBoardTweaksResult settings_apply_springboard_tweaks_from_de
         .disableAppLibrary = true,
         .disableTodayView = true,
         .noSpotlightReturn = true,
+        .noBetaExpiry = true,
         .disableIconFlyIn = true,
         .hideNewAppDots = true,
         .hideDockBackground = true,
@@ -5653,10 +5664,11 @@ static SettingsSpringBoardTweaksResult settings_apply_springboard_tweaks_from_de
         .dragCoefficient = true,
     };
 
-    printf("[DST] apply appLib=%d today=%d spotlight=%d flyIn=%d dots=%d dockBg=%d pageDots=%d wake=%d backlight=%d dblTap=%d drag=%d\n",
+    printf("[DST] apply appLib=%d today=%d spotlight=%d beta=%d flyIn=%d dots=%d dockBg=%d pageDots=%d wake=%d backlight=%d dblTap=%d drag=%d\n",
            disableAppLibrary,
            disableTodayView,
            noSpotlightReturn,
+           noBetaExpiry,
            disableIconFlyIn,
            hideNewAppDots,
            hideDockBackground,
@@ -5677,6 +5689,10 @@ static SettingsSpringBoardTweaksResult settings_apply_springboard_tweaks_from_de
     if (noSpotlightReturn) {
         result.any = true;
         result.noSpotlightReturn = springboard_tweak_no_spotlight_return_in_session();
+    }
+    if (noBetaExpiry) {
+        result.any = true;
+        result.noBetaExpiry = springboard_tweak_no_beta_expiry_in_session();
     }
     if (disableIconFlyIn) {
         result.any = true;
@@ -10319,6 +10335,7 @@ static BOOL settings_key_is_springboard_tweak(NSString *key)
     return [key isEqualToString:kSettingsDSDisableAppLibrary] ||
            [key isEqualToString:kSettingsDSDisableTodayView] ||
            [key isEqualToString:kSettingsDSNoSpotlightReturn] ||
+           [key isEqualToString:kSettingsDSNoBetaExpiry] ||
            [key isEqualToString:kSettingsDSDisableIconFlyIn] ||
            [key isEqualToString:kSettingsDSHideNewAppDots] ||
            [key isEqualToString:kSettingsDSHideDockBackground] ||
@@ -11074,6 +11091,7 @@ void settings_register_defaults(void)
         kSettingsDSDisableAppLibrary: @NO,
         kSettingsDSDisableTodayView:  @NO,
         kSettingsDSNoSpotlightReturn:  @NO,
+        kSettingsDSNoBetaExpiry:  @NO,
         kSettingsDSDisableIconFlyIn:  @NO,
         kSettingsDSHideNewAppDots:    @NO,
         kSettingsDSHideDockBackground: @NO,

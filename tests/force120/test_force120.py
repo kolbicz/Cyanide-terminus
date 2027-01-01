@@ -39,7 +39,7 @@ u r_sel(const char *n) { return (u)sel_registerName(n); }
 bool r_last_call_ok(void) { return lastOK; }
 void r_release(u o) { CFRelease((void *)o); }
 u r_nsstr_retained(const char *s) { return (u)CFBridgingRetain(@(s)); }
-u r_symbol(const char *n, const char *bundle, bool data) { u r = (u)dlsym(RTLD_DEFAULT, n); return gone() || !lastOK ? 0 : r; }
+u r_symbol(const char *n, const char *bundle, bool data) { assert(bundle); /* LiveContainer: looked up through a bundle */ u r = (u)dlsym(RTLD_DEFAULT, n); return gone() || !lastOK ? 0 : r; }
 u r_dlsym_call(int t, const char *n, u a, u b, u c, u d, u e, u f, u g, u h) {
     if (gone()) return 0;
     const bool lost = !lastOK;

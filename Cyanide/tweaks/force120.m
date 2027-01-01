@@ -98,8 +98,9 @@ static bool force120_apps(bool on)
     uint64_t method = 0, answer = 0;
     if (first) {
         method = r_dlsym_call(R_TIMEOUT, "class_getClassMethod", owner, name, 0, 0, 0, 0, 0, 0);
-        answer = r_symbol("objc_getAssociatedObject", NULL, false);
-        if (!method || !answer) { printf("[120HZ] no launch method\n"); return false; }
+        // Foundation only for the lookup in LiveContainer, where dlsym can't be called: it links the runtime.
+        answer = r_symbol("objc_getAssociatedObject", "com.apple.Foundation", false);
+        if (!method || !answer) { printf("[120HZ] no launch method: method=%d answer=%d\n", method != 0, answer != 0); return false; }
         if (force120_kept(owner, name) || !r_last_call_ok()) {
             log_user("[120HZ] Another tweak already changes how apps are opened. Respring, then run only one of them.\n");
             return false;

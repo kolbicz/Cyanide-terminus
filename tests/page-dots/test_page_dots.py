@@ -21,6 +21,11 @@ STUB = r"""
 #import <Foundation/Foundation.h>
 #include <stdbool.h>
 enum { DSTweakPageDots };
+typedef struct { uint64_t folderView; } CylHome;
+enum { kDSMaxHomes = 8 };
+static int duo, mask2, named2; static bool noDots2;
+enum { ROOT2 = 100, ACC2, DOTS2, LAYER2 };
+int cyl_find_homes(CylHome *h, int cap) { h[0].folderView = 6; h[1].folderView = ROOT2; return duo ? 2 : 1; }
 enum { ROOT = 6, ACC, DOTS, CONTROL, LAYER, OURS, THEIRS, NAME, OTHER };
 static int hidden, marks, mask, named; static bool old, odd;
 // glass is what is on screen, shows what the accessory view believes.
@@ -53,9 +58,13 @@ void ds_journal_record(NSString *t, uint64_t a, uint64_t b, uint64_t c, int d, u
 uint64_t r_class(const char *n) { return 1; }
 bool r_is_objc_ptr(uint64_t p) { return p != 0; }
 bool r_last_main_ok(void) { return true; }
-bool r_responds_main(uint64_t o, const char *s) { return !old && !(noGlass && strstr(s, "lass")); }
+bool r_responds_main(uint64_t o, const char *s) { if (o >= ROOT2) return !strcmp(s, "scrollAccessoryView") || !strcmp(s, "_pageIndicatorsView"); return !old && !(noGlass && strstr(s, "lass")); }
 uint64_t r_msg2_main(uint64_t o, const char *s, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     if (!strcmp(s, "rootFolderView")) return ROOT;
+    if (o == ROOT2) { assert(!strcmp(s, "scrollAccessoryView")); return ACC2; }
+    if (o == ACC2) { assert(!strcmp(s, "_pageIndicatorsView")); return noDots2 ? 0 : DOTS2; }
+    if (o == DOTS2) { if (!strcmp(s, "layer")) return LAYER2; assert(!strcmp(s, "setHidden:") && !a); return 0; }
+    if (o == LAYER2) { if (!strcmp(s, "mask")) return mask2; assert(!strcmp(s, "setMask:")); mask2 = (int)a; return 0; }
     if (!strcmp(s, "scrollAccessoryView")) { assert(o == ROOT); return ACC; }
     assert(!strstr(s, "setActsAsButton"));                           // a tap would open Search
     if (!strcmp(s, "pageControl")) { assert(o == ACC); return CONTROL; }
@@ -107,6 +116,12 @@ int main(void) {
     editing = false; configure(); dead = shows = true; glass = false; journal = true;
     assert(springboard_tweak_hide_page_dots_in_session(false) && !dead && !shows);
     editing = true; configure(); assert(glass);
+    // An iPhone Duo: the other screen's dots follow, both ways. One without dots is no failure.
+    { bool e = editing; int m = mask; duo = 1;
+      assert(ds_set_page_dots_hidden(true) && mask == OURS && mask2 == OURS);
+      assert(ds_set_page_dots_hidden(false) && !mask && !mask2);
+      noDots2 = true; assert(ds_set_page_dots_hidden(true) && mask == OURS && !mask2);
+      duo = 0; mask = m; editing = e; }
     // On, and off again, while editing.
     assert(springboard_tweak_hide_page_dots_in_session(true) && glass);
     assert(springboard_tweak_undo_in_session(DSTweakPageDots) && glass && shows && style == 1);
@@ -120,7 +135,7 @@ for path in CY.glob("Localization-*.plist"):
     text = path.read_text(encoding="utf-8")
     for key in ("Always show the empty slider", "Empty slider", re.search(r'SectionPageDots\) \{\n\s+return CyanideLocalized\(@"([^"]*)"', S)[1]):
         assert f"<key>{key}</key>" in text, (path.name, key)
-code = fn("static uint64_t ds_root_folder_view(void)") + fn("static bool ds_set_view_masked(uint64_t view, bool masked)") + fn("static bool ds_set_page_dots_hidden(bool hidden)") + fn("static uint64_t ds_page_slider(void)") + fn("static bool ds_page_slider_shown(uint64_t slider)") + fn("static bool ds_show_page_slider(void)") + fn("static void ds_release_page_slider(void)") + fn("bool springboard_tweak_hide_page_dots_in_session(bool showSlider)")
+code = fn("static uint64_t ds_root_folder_view(void)") + fn("static bool ds_set_view_masked(uint64_t view, bool masked)") + fn("static int ds_root_folder_views(uint64_t out[kDSMaxHomes])") + fn("static bool ds_set_page_dots_hidden_in(uint64_t rootView, bool hidden, bool main)") + fn("static bool ds_set_page_dots_hidden(bool hidden)") + fn("static uint64_t ds_page_slider(uint64_t rootView)") + fn("static bool ds_page_slider_shown(uint64_t slider)") + fn("static bool ds_show_page_slider(void)") + fn("static void ds_release_page_slider(void)") + fn("bool springboard_tweak_hide_page_dots_in_session(bool showSlider)")
 with tempfile.TemporaryDirectory() as tmp:
     pathlib.Path(tmp, "t.m").write_text("#include <assert.h>\n" + STUB + code + MAIN)
     subprocess.run(["clang", "-w", "-fobjc-arc", "-framework", "Foundation", f"{tmp}/t.m", "-o", f"{tmp}/t"], check=True)

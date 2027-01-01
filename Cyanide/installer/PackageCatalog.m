@@ -4,6 +4,7 @@
 //
 
 #import "PackageCatalog.h"
+#import "../kexploit/terminus_backend.h"
 #import "../SettingsViewController.h"
 #import "../ios27_availability.h"
 #import "../tweaks/RepoTweaks.h"
@@ -581,6 +582,23 @@ static const NSInteger kSecFoldFX           = SectionFoldFX;
                 if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad)
                     spotlight.installDisabledReason = @"iPads never return to Spotlight, so there is nothing to change here.";
                 spotlight;
+            }),
+
+            ({
+                Package *expiry = [[Package alloc] initWithIdentifier:@"com.cyanide.no-beta-expiry-alert"
+                                                                 name:@"No Beta Expiry Alert"
+                                                     shortDescription:@"Stop an old iOS beta from asking for an update at every unlock"
+                                                      longDescription:@"When an iOS beta has expired, it shows \"A new iOS update is available\" each time you unlock. This tweak turns that alert off until the next respring. It doesn't block updates: use Block Updates in Settings for that. It isn't confirmed on a device yet."
+                                                              version:version
+                                                               author:@"kolbicz"
+                                                             category:@"SpringBoard"
+                                                           symbolName:@"calendar.badge.exclamationmark"
+                                                                 kind:PackageInstallKindToggle
+                                                           enabledKey:kSettingsDSNoBetaExpiry
+                                                                isNew:YES];
+                if (!terminus_backend_is_ios_beta_build())
+                    expiry.installDisabledReason = @"Only iOS betas expire, so there is nothing to change here.";
+                expiry;
             }),
 
             [[Package alloc] initWithIdentifier:@"com.cyanide.disable-icon-flyin"
