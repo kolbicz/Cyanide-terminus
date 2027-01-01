@@ -546,21 +546,23 @@ static BOOL RCResolveSharedCacheSlide(RCDemoLayout *layout, NSString **error)
     const uint32_t staticSlide = staticRow ?
         staticRow->task_shared_region_slide : 0;
     const BOOL forceLive = KRWDuoRemoteCallForceLiveOffsetsEnabled();
-    // A listed build already records where this build keeps the field. With
-    // Force Dynamic Offsets off, use that vetted location directly. This is
-    // the Beta 11 behavior and avoids both a wide scan and an MTE-crossing
-    // read. On a listed build in force-live mode, confirm the same location
-    // against the live slide when it is safely inside the task page, then
-    // fall back to the bounded scan if the table location is stale.
-    if (staticSlide && layout->target == RCDemoTargetDuo && !forceLive) {
-        layout->task_shared_region_slide = staticSlide;
-        return YES;
-    }
-    if (staticSlide && layout->target == RCDemoTargetDuo &&
-        (uint64_t)staticSlide + sizeof(uint32_t) <= pageRemaining) {
-        uint32_t value = 0;
-        if (RCRead(layout->self_task + staticSlide, &value, sizeof(value)) &&
-            value == liveSlide) {
+    // A listed build records where that build keeps the field. Verify that
+    // location against the live slide whenever it is readable; a stale table
+    // row must not win (iPad13,4/24A446 records 0x4c4 but the live field is
+    // elsewhere). Only an MTE target whose table location lies beyond the
+    // task pointer's tagged page, with Force Dynamic Offsets off, uses the
+    // table value without a read because probing that page would panic.
+    if (staticSlide && layout->target == RCDemoTargetDuo) {
+        const BOOL tableLocationReadable = !RCKernelUsesMTE() ||
+            (uint64_t)staticSlide + sizeof(uint32_t) <= pageRemaining;
+        if (tableLocationReadable) {
+            uint32_t value = 0;
+            if (RCRead(layout->self_task + staticSlide, &value, sizeof(value)) &&
+                value == liveSlide) {
+                layout->task_shared_region_slide = staticSlide;
+                return YES;
+            }
+        } else if (!forceLive) {
             layout->task_shared_region_slide = staticSlide;
             return YES;
         }

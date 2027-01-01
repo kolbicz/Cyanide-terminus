@@ -539,6 +539,14 @@ int main(int argc, char **argv) {
         failures += check(RCDemoResolveTarget(&err2), "listed RCDemoResolveTarget succeeds");
         const KRWDuoRemoteCallOffsets *ef = KRWDuoRemoteCallOffsetsEffective();
         failures += check(ef != NULL, "listed Effective non-NULL");
+        {
+            const RCDemoLayout *slideLayout = RCDemoCurrentLayout();
+            failures += check(slideLayout &&
+                              slideLayout->task_shared_region_slide == 0x640,
+                              "stale static slide hint falls back to the live scan");
+            failures += check(ef && ef->task_shared_region_slide == 0x640,
+                              "Effective carries the live slide offset");
+        }
         if (strcmp(mode, "listed-noframes") == 0) {
             const RCDemoLayout *rl = RCDemoCurrentLayout();
             failures += check(rl && rl->thread_machine_kstackptr == 0x150,
@@ -696,6 +704,12 @@ class DynamicTweaksTests(unittest.TestCase):
         self.assertIn("void terminus_backend_set_force_dynamic_offsets(bool enabled)", backend)
         self.assertIn("RCDemoCurrentTarget() == RCDemoTargetLegacy", backend)
         self.assertIn("TerminusCaptureLiveOffsetReport();", backend)
+        proof_start = backend.index("static void TerminusTryVerifyDynamicTweaksNow")
+        proof_end = backend.index("NSString *terminus_backend_live_offset_report",
+                                  proof_start)
+        proof = backend[proof_start:proof_end]
+        self.assertIn("if (terminus_backend_is_ios_beta_build() && !forceLive) return;",
+                      proof)
         capture_start = backend.index("static void TerminusCaptureLiveOffsetReport")
         capture_end = backend.index("\n}\n", capture_start)
         capture = backend[capture_start:capture_end]
