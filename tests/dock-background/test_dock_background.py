@@ -4,7 +4,10 @@ import pathlib, re, subprocess, tempfile
 CY = pathlib.Path(__file__).resolve().parents[2] / "Cyanide"
 S, M, H, P = ((CY / f).read_text() for f in ("SettingsViewController.m", "tweaks/springboard_tweaks.m", "tweaks/springboard_tweaks.h", "installer/PackageCatalog.m"))
 A, B = "kSettingsDSHideNewAppDots", "kSettingsDSHideDockBackground"
-assert S.count(B) == S.count(A) + 3                                 # the same lists as a tweak that works, and its two options
+assert S.count(B) == S.count(A) + 6                                 # the same lists as a tweak that works, its two options, and the iPad Dock
+dock = S[S.index("static bool settings_apply_floatingdock(NSUserDefaults *d)\n{"):]; dock = dock[:dock.index("\n}\n")]
+# The iPad Dock is made after the tweak has run: it gets the look then, and only if the tweak is on and applied.
+assert dock.index("floatingdock_apply_in_session()") < dock.index("if (ok && [d boolForKey:%s] && settings_tweak_is_applied(%s))" % (B, B)) < dock.index("settings_apply_dock_background(d)")
 assert ": [key isEqualToString:kSettingsDSDockColorOn] || [key isEqualToString:kSettingsDSDockColor] ? kSettingsDSHideDockBackground" in S
 assert "kSettingsDSDockColorOn: @NO," in S and "kSettingsDSDockColor: @[ @0, @0, @0, @0.35 ]," in S and "dockBackground.settingsSection = kSecDockBackground;" in P
 assert P.count("enabledKey:" + B) == 1
@@ -15,15 +18,16 @@ def fn(sig):
     i = M.index("\n" + sig); return M[i:M.index("\n}\n", i) + 3]
 assert "isDescendantOfView" not in re.sub(r"//.*", "", fn("static bool ds_set_dock_background_hidden(bool hidden)"))
 code = fn("static uint64_t ds_root_folder_view(void)") + fn("static uint64_t ds_dock_view(void)") + fn("static void ds_log_dock_parents(uint64_t icons, uint64_t glass)") + \
-       fn("static void ds_update_dock_view(uint64_t dock)") + fn("static bool ds_replace_dock_glass_view(uint64_t dock, uint64_t glass, uint64_t icons)") + "static int ds_floating_docks(uint64_t *d, int n) { return 0; } static bool ds_set_floating_docks_background_hidden(const uint64_t *d, int n, bool h) { return false; }" + fn("static bool ds_set_dock_background_hidden(bool hidden)") + \
-       fn("bool springboard_tweak_hide_dock_background_in_session(void)") + "static uint64_t ds_dock_kept(uint64_t d, const char *k) { return 0; }" + \
+       fn("static void ds_update_dock_view(uint64_t dock)") + fn("static bool ds_replace_dock_glass_view(uint64_t dock, uint64_t glass, uint64_t icons)") + "static int ds_floating_docks(uint64_t *d, int n) { if (floats) d[0] = FLOAT; return floats; } static bool ds_set_floating_docks_background_hidden(const uint64_t *d, int n, bool h) { assert(n == 1 && d[0] == FLOAT); floatHidden = h; return !floatFails; }" + fn("static bool ds_set_dock_background_hidden(bool hidden)") + \
+       fn("bool springboard_tweak_hide_dock_background_in_session(void)") + "static uint64_t ds_dock_kept(uint64_t d, const char *k) { return floatHidden ? HOST : 0; }" + \
        fn("static bool ds_color_view(uint64_t view, uint64_t color)") + fn("bool springboard_tweak_color_dock_in_session(const double *rgba)")
 STUB = r'''
 #import <Foundation/Foundation.h>
 #include <stdbool.h>
 #define R_TIMEOUT 1
 enum { DSTweakDockBackground };
-enum { DOCK = 6, BG, ICONS, PLAIN, FRESH, COLOR };
+enum { DOCK = 6, BG, ICONS, PLAIN, FRESH, COLOR, HOST = 20, FLOAT = 21 };
+static int floats; static bool floatHidden, floatFails; static uint64_t hostColor;
 static bool tainted[12]; static uint64_t color[12]; static double asked[4];
 uint64_t r_msg2_main_raw(uint64_t o, const char *s, const void *a, size_t an, const void *b, size_t bn, const void *c, size_t cn, const void *d, size_t dn) {
     assert(!strcmp(s, "colorWithRed:green:blue:alpha:") && an == 8 && dn == 8); asked[0] = *(double *)a; asked[1] = *(double *)b; asked[2] = *(double *)c; asked[3] = *(double *)d; return COLOR; }
@@ -48,6 +52,7 @@ uint64_t r_dlsym_call(int t, const char *f, uint64_t a, uint64_t b, uint64_t c, 
 bool r_responds_main(uint64_t o, const char *s) { return !(iPad && !strcmp(s, "dockView")) && !(!modern && !strcmp(s, "_applyGlass")); }
 uint64_t r_msg2_main(uint64_t o, const char *s, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     if (!strcmp(s, "dockView")) return DOCK;
+    if (!strcmp(s, "setBackgroundColor:") && o == HOST) { hostColor = a; return 0; }
     if (!strcmp(s, "setBackgroundColor:")) { assert(o == held); color[o] = a; if (a) tainted[o] = true; return 0; }
     if (!strcmp(s, "backgroundColor")) { assert(o == held); return color[o]; }
     if (!strcmp(s, "backgroundView")) { assert(o == DOCK); return held; }
@@ -85,6 +90,16 @@ int main(void) {
     assert(springboard_tweak_hide_dock_background_in_session() && hidden[BG] && !hidden[ICONS] && !hooks && held == BG);
     assert(ds_set_dock_background_hidden(false) && !hidden[BG]);
     reset(true); iPad = true; assert(!springboard_tweak_hide_dock_background_in_session() && shown());
+    double red[4] = {1, 0, 0, 1};                                    // the iPad Dock next to the hidden stock one: both change
+    reset(true); floats = 1;
+    assert(springboard_tweak_hide_dock_background_in_session() && floatHidden && held == PLAIN && shown());
+    assert(springboard_tweak_color_dock_in_session(red) && hostColor == COLOR && color[PLAIN] == COLOR);
+    assert(springboard_tweak_color_dock_in_session(NULL) && !hostColor && !color[PLAIN]);
+    assert(springboard_tweak_color_dock_in_session(red));
+    hooks = 0; assert(ds_set_dock_background_hidden(false) && !floatHidden && glass[held] && shown());
+    assert(!springboard_tweak_color_dock_in_session(red));           // no view to color: not a success
+    reset(true); floatFails = true; assert(!springboard_tweak_hide_dock_background_in_session() && held == PLAIN && shown()); floatFails = false;
+    reset(true); iPad = true; assert(springboard_tweak_hide_dock_background_in_session() && floatHidden && held == BG);
     puts("dock background ok"); }
 '''
 with tempfile.TemporaryDirectory() as t:

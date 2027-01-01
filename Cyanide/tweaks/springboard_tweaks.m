@@ -1296,11 +1296,12 @@ static bool ds_set_floating_docks_background_hidden(const uint64_t *docks, int c
 static bool ds_set_dock_background_hidden(bool hidden)
 {
     uint64_t dock = ds_dock_view();
-    if (!dock) {
-        uint64_t docks[4];
-        int count = ds_floating_docks(docks, 4);
-        if (count) return ds_set_floating_docks_background_hidden(docks, count, hidden);
-    }
+    // The iPad Dock tweak only hides the iPhone's own dock, so both can be
+    // there (issue 455): change both, and either one can be shown later.
+    uint64_t docks[4];
+    int count = ds_floating_docks(docks, 4);
+    bool floatingOK = !count || ds_set_floating_docks_background_hidden(docks, count, hidden);
+    if (count && !dock) return floatingOK;
     uint64_t view = dock ? r_msg2_main(dock, "backgroundView", 0, 0, 0, 0) : 0;
     uint64_t icons = dock ? r_msg2_main(dock, "dockListView", 0, 0, 0, 0) : 0;
     if (!r_is_objc_ptr(view) || !r_is_objc_ptr(icons)) {
@@ -1314,7 +1315,7 @@ static bool ds_set_dock_background_hidden(bool hidden)
         bool now = r_msg2_main(view, "isHidden", 0, 0, 0, 0) & 1;
         bool ok = r_last_main_ok() && now == hidden;
         printf("[DST:DOCK] separate background 0x%llx hidden=%d wanted=%d\n", view, now, hidden);
-        return ok;
+        return ok && floatingOK;
     }
 
     // iOS 27: SBDockView adds the icons to the glass view, so hiding it hides
@@ -1332,7 +1333,7 @@ static bool ds_set_dock_background_hidden(bool hidden)
         ok = ok && r_last_main_ok();
         ds_update_dock_view(dock);
         printf("[DST:DOCK] glass put back=%d\n", ok);
-        return ok;
+        return ok && floatingOK;
     }
     ds_log_dock_parents(icons, view);
     // iOS sets the glass again when light/dark changes: make that do nothing.
@@ -1344,7 +1345,7 @@ static bool ds_set_dock_background_hidden(bool hidden)
 #endif
     bool ok = ds_replace_dock_glass_view(dock, view, icons);
     printf("[DST:DOCK] glass view replaced=%d stays removed=%d\n", ok, kept);
-    return ok && kept;
+    return ok && kept && floatingOK;
 }
 
 bool springboard_tweak_hide_dock_background_in_session(void)
@@ -1372,16 +1373,16 @@ bool springboard_tweak_color_dock_in_session(const double *rgba)
     }
     // The plain view that took the glass view's place. The dock rounds it.
     uint64_t dock = ds_dock_view();
+    bool ok = true;
     if (dock) {
-        bool ok = !rgba || r_responds_main(dock, "_applyGlass");    // older: the background is hidden
+        ok = !rgba || r_responds_main(dock, "_applyGlass");    // older: the background is hidden
         ok = ok && ds_color_view(r_msg2_main(dock, "backgroundView", 0, 0, 0, 0), color);
         printf("[DST:DOCK] color=%d result=%d\n", rgba != NULL, ok);
-        return ok;
     }
     // iPad Dock and the Duo: the view that took the platter's place.
     uint64_t docks[4];
     int count = ds_floating_docks(docks, 4);
-    bool ok = count > 0;
+    ok = ok && (dock || count > 0);
     for (int i = 0; i < count; i++) {
         uint64_t host = ds_dock_kept(docks[i], "cyanideDockHost");
         double radius = 0;

@@ -5525,6 +5525,7 @@ static BOOL settings_springboard_tweaks_should_run(NSUserDefaults *d, BOOL pendi
 }
 
 // A color option: four numbers from 0 to 1.
+static bool settings_apply_dock_background(NSUserDefaults *d);
 static void settings_color_components(NSUserDefaults *d, NSString *key, double rgba[4])
 {
     NSArray *saved = [d arrayForKey:key];
@@ -5733,11 +5734,7 @@ static SettingsSpringBoardTweaksResult settings_apply_springboard_tweaks_from_de
     }
     if (hideDockBackground) {
         result.any = true;
-        result.hideDockBackground = springboard_tweak_hide_dock_background_in_session();
-        double rgba[4];
-        settings_color_components(d, kSettingsDSDockColor, rgba);
-        if (result.hideDockBackground)
-            result.hideDockBackground = springboard_tweak_color_dock_in_session([d boolForKey:kSettingsDSDockColorOn] ? rgba : NULL);
+        result.hideDockBackground = settings_apply_dock_background(d);
     }
     if (hidePageDots) {
         result.any = true;
@@ -9891,6 +9888,14 @@ static BOOL settings_key_is_dockrecents(NSString *key)
            [key isEqualToString:kSettingsDockRecentsShowRecents] || [key isEqualToString:kSettingsDockRecentsShowLibrary];
 }
 
+static bool settings_apply_dock_background(NSUserDefaults *d)
+{
+    double rgba[4];
+    settings_color_components(d, kSettingsDSDockColor, rgba);
+    return springboard_tweak_hide_dock_background_in_session() &&
+           springboard_tweak_color_dock_in_session([d boolForKey:kSettingsDSDockColorOn] ? rgba : NULL);
+}
+
 // The iPad Dock with its options. Someone who never changed one gets
 // SpringBoard's own recent apps, untouched.
 static bool settings_apply_floatingdock(NSUserDefaults *d)
@@ -9903,6 +9908,13 @@ static bool settings_apply_floatingdock(NSUserDefaults *d)
                                           [d boolForKey:kSettingsDockRecentsShowRecents],
                                           [d boolForKey:kSettingsDockRecentsShowLibrary]);
         printf("[SETTINGS] iPad Dock options result=%d\n", ok);
+    }
+    // Hide Dock Background runs before this Dock exists, so it gets its look here.
+    if (ok && [d boolForKey:kSettingsDSHideDockBackground] && settings_tweak_is_applied(kSettingsDSHideDockBackground)) {
+        bool look = settings_apply_dock_background(d);
+        printf("[SETTINGS] iPad Dock background result=%d\n", look);
+        if (!look) log_user("[WARN] The iPad Dock works, but its background couldn't be changed.\n");
+        settings_mark_tweak_applied(kSettingsDSHideDockBackground, look);
     }
     settings_mark_tweak_applied(kSettingsFloatingDockEnabled, ok && [d boolForKey:kSettingsFloatingDockEnabled]);
     return ok;

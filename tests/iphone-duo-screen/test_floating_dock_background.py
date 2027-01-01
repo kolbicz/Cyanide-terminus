@@ -5,7 +5,7 @@ M = (pathlib.Path(__file__).resolve().parents[2] / "Cyanide/tweaks/springboard_t
 a = M.index("// iPhone Duo (and iPad): a floating dock instead"); b = M.index("static bool ds_set_dock_background_hidden(bool hidden)")
 code = M[a:b]
 body = M[b:M.index("\n}\n", b)]
-assert body.index("if (!dock)") < body.index("ds_floating_docks(") < body.index("has no dock background")   # SBDockView first
+assert body.index("ds_floating_docks(") < body.index("if (count && !dock) return floatingOK;") < body.index("has no dock background")
 hidden_docks = M[M.index("static bool ds_set_floating_docks_background_hidden"):M.index("static bool ds_set_dock_background_hidden(bool hidden)")]
 assert hidden_docks.index("ds_force_method_zero") < hidden_docks.index("for (int i = 0; i < count; i++)")
 assert "side < 600" not in code
