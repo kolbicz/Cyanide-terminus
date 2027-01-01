@@ -314,11 +314,14 @@ static const MGModel kMGModels[] = {
             NSString *why = nil;
             BOOL available = mg_tweak_available(t, &why);
             BOOL builtin = mg_tweak_builtin(t);
-            NSString *builtinText = t->kind == MGTweakKindGreenTea ? @"Not restricted on this device." : @"Built into this device.";
-            c.secondaryText = CyanideLocalized(!available ? why : (builtin ? builtinText : @(t->detail)));
+            BOOL isOn = mg_tweak_is_on(self.mg, t);
+            NSString *builtinText = t->kind == MGTweakKindGreenTea ? @"Not restricted on this device."
+                : isOn ? @"Built into this device, or left on by an earlier change."
+                       : @"Off. Restore Original turns it on again.";
+            c.secondaryText = CyanideLocalized(builtin ? builtinText : (!available ? why : @(t->detail)));
             UISwitch *sw = [UISwitch new];
-            sw.on = mg_tweak_is_on(self.mg, t);
-            sw.enabled = available && !builtin && !self.busy;
+            sw.on = isOn;
+            sw.enabled = !self.busy && (builtin ? t->kind == MGTweakKindKeys : available);
             sw.tag = [row[1] integerValue];
             [sw addTarget:self action:@selector(switched:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = sw;
@@ -362,6 +365,20 @@ static const MGModel kMGModels[] = {
         me.status = nil;
         [me changed];
     };
+    if (!on && mg_tweak_builtin(t)) {
+        // After a reinstall the saved original can already hold a change (#437).
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Turn This Off?"
+            message:@"It was already on when Cyanide saved the original. If your device came with it, leave it on. Turn it off only if you turned it on yourself, for example before you deleted Cyanide and installed it again."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:@"Leave On" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+            [sw setOn:YES animated:YES];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"Turn Off" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+            set();
+        }]];
+        [self presentViewController:ac animated:YES completion:nil];
+        return;
+    }
     if (on && (t->flags & MGTweakFlagConfirm) && t->warning) {
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:@(t->title) message:@(t->warning)
                                                              preferredStyle:UIAlertControllerStyleAlert];

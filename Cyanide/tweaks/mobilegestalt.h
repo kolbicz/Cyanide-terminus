@@ -57,12 +57,13 @@ const MGTweak *mg_tweaks(void);
 BOOL mg_tweak_available(const MGTweak *t, NSString **why);
 
 // Reads the cache (mutable, with mutable containers). The first successful
-// read also keeps an untouched copy as the original backup. nil + *error on
-// failure.
+// read also keeps an untouched copy as the original backup, or takes the one in
+// the keychain if Cyanide was deleted since. nil + *error on failure.
 NSMutableDictionary *mg_load(NSString **error);
 
 BOOL mg_tweak_is_on(NSDictionary *mg, const MGTweak *t);
-// The device already has it (the original cache has the enabled value).
+// The original cache has the enabled value: the device already has it, or the
+// cache had been changed before this install of Cyanide first read it.
 BOOL mg_tweak_builtin(const MGTweak *t);
 // Changes the in-memory copy only; mg_write saves it.
 BOOL mg_tweak_set(NSMutableDictionary *mg, const MGTweak *t, BOOL on, NSString **error);

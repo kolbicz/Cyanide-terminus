@@ -10,7 +10,10 @@
 //  Differences from lara:
 //  - Turning a tweak off puts back the device's original value instead of
 //    deleting the key, and a capability the device already has is shown as
-//    built in rather than offered.
+//    built in rather than offered. It can still be turned off after a question:
+//    after a reinstall the "original" may be a cache that was already changed.
+//  - A copy of the original is also kept in the keychain, which outlives the
+//    app's folder when Cyanide is deleted.
 //  - The MobileGestalt cache is updated in place so its inode-bound metadata
 //    is preserved. Every write keeps a dated backup, verifies the bytes written,
 //    and rolls back in place on failure.
@@ -27,10 +30,12 @@
 #import "../kexploit/vnode.h"
 #import "../kexploit/terminus_backend.h"
 #import "../kexploit/terminus_sbx.h"
+#import <Security/Security.h>
 #import <UIKit/UIKit.h>
 #import <errno.h>
 #import <fcntl.h>
 #import <sys/stat.h>
+#import <sys/sysctl.h>
 #import <string.h>
 #import <sys/utsname.h>
 #import <unistd.h>
@@ -289,6 +294,74 @@ static BOOL mg_keep_backup(NSData *current)
     return YES;
 }
 
+#pragma mark - Original outside the app's folder
+
+// Deleting Cyanide deletes Documents, and with it the original backup. The next
+// install would then keep the changed cache as the original (#437). The
+// keychain outlives the app, as long as it is signed by the same team.
+static NSString * const kMGKeptBuild = @"build";
+static NSString * const kMGKeptMachine = @"machine";
+static NSString * const kMGKeptCache = @"cache";
+
+static NSMutableDictionary *mg_kept_query(void)
+{
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+               (__bridge id)kSecAttrService: @"cyanide.mobilegestalt",
+               (__bridge id)kSecAttrAccount: @"original" } mutableCopy];
+}
+
+static NSString *mg_build(void)
+{
+    char build[64] = {0};
+    size_t size = sizeof(build) - 1;
+    if (sysctlbyname("kern.osversion", build, &size, NULL, 0) != 0) return @"";
+    return @(build) ?: @"";
+}
+
+// The kept cache, if it belongs to this device and iOS build and has the same
+// layout as the cache in use. Another build's values must never be put back.
+static NSData *mg_kept_cache_if_fitting(NSDictionary *record, NSString *build, NSString *machine, NSData *current)
+{
+    if (![record isKindOfClass:NSDictionary.class] || build.length == 0 || machine.length == 0) return nil;
+    if (![record[kMGKeptBuild] isEqual:build] || ![record[kMGKeptMachine] isEqual:machine]) return nil;
+    NSData *cache = record[kMGKeptCache];
+    if (![cache isKindOfClass:NSData.class]) return nil;
+    NSDictionary *kept = mg_parse(cache, NSPropertyListImmutable), *now = mg_parse(current, NSPropertyListImmutable);
+    if (!kept || !now || [kept[kMGCacheData] length] != [now[kMGCacheData] length]) return nil;
+    return cache;
+}
+
+static NSData *mg_kept_original(NSData *current)
+{
+    NSMutableDictionary *query = mg_kept_query();
+    query[(__bridge id)kSecReturnData] = @YES;
+    CFTypeRef found = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &found) != errSecSuccess) return nil;
+    NSData *stored = CFBridgingRelease(found);
+    id record = [stored isKindOfClass:NSData.class]
+        ? [NSPropertyListSerialization propertyListWithData:stored options:NSPropertyListImmutable format:NULL error:nil] : nil;
+    return mg_kept_cache_if_fitting(record, mg_build(), mg_machine_name(), current);
+}
+
+static void mg_keep_original(NSData *original, NSData *current)
+{
+    NSDictionary *record = @{ kMGKeptBuild: mg_build(), kMGKeptMachine: mg_machine_name(), kMGKeptCache: original };
+    // An original from before an iOS update doesn't describe this build.
+    if (!mg_kept_cache_if_fitting(record, mg_build(), mg_machine_name(), current)) return;
+    NSData *stored = [NSPropertyListSerialization dataWithPropertyList:record format:NSPropertyListBinaryFormat_v1_0
+                                                               options:0 error:nil];
+    if (!stored) return;
+    NSDictionary *values = @{ (__bridge id)kSecValueData: stored,
+        (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly };
+    NSMutableDictionary *query = mg_kept_query();
+    OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)values);
+    if (status == errSecItemNotFound) {
+        [query addEntriesFromDictionary:values];
+        status = SecItemAdd((__bridge CFDictionaryRef)query, NULL);
+    }
+    printf("[MG] copy of the original in the keychain: %s (%d)\n", status == errSecSuccess ? "kept" : "failed", (int)status);
+}
+
 #pragma mark - Reading
 
 NSMutableDictionary *mg_load(NSString **error)
@@ -309,13 +382,20 @@ NSMutableDictionary *mg_load(NSString **error)
         if (error) *error = @"The MobileGestalt cache isn't in the expected format.";
         return nil;
     }
+    NSData *kept = mg_kept_original(data);
     if (!mg_has_original_backup()) {
+        NSData *original = kept ?: data;
         [NSFileManager.defaultManager createDirectoryAtPath:mg_backup_dir()
                                 withIntermediateDirectories:YES attributes:nil error:nil];
-        if ([data writeToFile:mg_original_backup_path() atomically:YES])
-            printf("[MG] kept the original cache (%lu bytes)\n", (unsigned long)data.length);
+        if ([original writeToFile:mg_original_backup_path() atomically:YES])
+            printf("[MG] kept the original cache (%lu bytes%s)\n", (unsigned long)original.length,
+                   kept ? ", from before Cyanide was deleted" : "");
         else
             printf("[MG] keeping the original cache failed\n");
+    }
+    if (!kept) {
+        NSData *original = [NSData dataWithContentsOfFile:mg_original_backup_path()];
+        if (original) mg_keep_original(original, data);
     }
     if (![mg[kMGCacheData] isKindOfClass:NSMutableData.class] && [mg[kMGCacheData] isKindOfClass:NSData.class])
         mg[kMGCacheData] = [mg[kMGCacheData] mutableCopy];
@@ -345,6 +425,14 @@ static void mg_restore_key_from(NSMutableDictionary *extra, NSString *key, NSDic
 static void mg_restore_key(NSMutableDictionary *extra, NSString *key)
 {
     mg_restore_key_from(extra, key, mg_original_extra());
+}
+
+// Turns one capability off. If the original cache already had the enabled
+// value, putting that back would change nothing, so the key goes instead.
+static void mg_turn_off_key(NSMutableDictionary *extra, NSString *key, id enabled, NSDictionary *original)
+{
+    if ([original[key] isEqual:enabled]) [extra removeObjectForKey:key];
+    else mg_restore_key_from(extra, key, original);
 }
 
 // RegionInfo lives under one of these keys depending on the device. Only an
@@ -468,7 +556,7 @@ BOOL mg_tweak_set(NSMutableDictionary *mg, const MGTweak *t, BOOL on, NSString *
         case MGTweakKindKeys:
             for (int i = 0; t->keys[i]; i++) {
                 if (on) extra[@(t->keys[i])] = mg_enable_value(t);
-                else mg_restore_key(extra, @(t->keys[i]));
+                else mg_turn_off_key(extra, @(t->keys[i]), mg_enable_value(t), mg_original_extra());
             }
             return YES;
         case MGTweakKindRegion:
@@ -482,7 +570,7 @@ BOOL mg_tweak_set(NSMutableDictionary *mg, const MGTweak *t, BOOL on, NSString *
                 }
             }
             return YES;
-        case MGTweakKindIPadUI:
+        case MGTweakKindIPadUI: {
             if (on && ![extra[kMGDeviceClassKey] isEqual:@"iPhone"]) {
                 if (error) *error = @"Only on iPhone.";
                 return NO;
@@ -491,11 +579,15 @@ BOOL mg_tweak_set(NSMutableDictionary *mg, const MGTweak *t, BOOL on, NSString *
                 if (error) *error = @"This iOS version keeps the device class somewhere Cyanide can't find.";
                 return NO;
             }
+            // An iPhone's own cache never has the first key set (see mg_tweak_is_on).
+            BOOL originalHadIt = [mg_original_extra()[@(kMGIPadUIKeys[0])] isEqual:@1];
             for (int i = 0; kMGIPadUIKeys[i]; i++) {
                 if (on) extra[@(kMGIPadUIKeys[i])] = @1;
+                else if (originalHadIt) mg_turn_off_key(extra, @(kMGIPadUIKeys[i]), @1, mg_original_extra());
                 else mg_restore_key(extra, @(kMGIPadUIKeys[i]));
             }
             return YES;
+        }
         case MGTweakKindGreenTea: {
             int64_t g = 0, n = 0, og = 1, on0 = 0;
             if (!mg_greentea_read(mg, mg[kMGCacheData], &g, &n)) {

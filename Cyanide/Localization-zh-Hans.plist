@@ -4758,8 +4758,16 @@ Cyanide 无法在此设备上运行。请将其卸载。</string>
 		<string>通过编辑 MobileGestalt 缓存，更改 iOS 对此设备所支持功能的判断。错误的值可能导致功能失常，极少数情况下还会使设备无法启动，直到恢复为止。每次写入都会备份（Documents/MobileGestalt），“恢复原始文件”可撤销所有更改。</string>
 		<key>Not restricted on this device.</key>
 		<string>此设备没有相关限制。</string>
-		<key>Built into this device.</key>
-		<string>此设备本身就支持。</string>
+		<key>Built into this device, or left on by an earlier change.</key>
+		<string>此设备本身就支持，或是之前的更改仍然有效。</string>
+		<key>Off. Restore Original turns it on again.</key>
+		<string>已关闭。“恢复原始文件”会将其重新开启。</string>
+		<key>Turn This Off?</key>
+		<string>要关闭此功能吗？</string>
+		<key>It was already on when Cyanide saved the original. If your device came with it, leave it on. Turn it off only if you turned it on yourself, for example before you deleted Cyanide and installed it again.</key>
+		<string>Cyanide 保存原始文件时，此功能已经开启。如果你的设备本来就支持，请保持开启。只有在你自己开启过它时才关闭，例如在删除并重新安装 Cyanide 之前开启的。</string>
+		<key>Leave On</key>
+		<string>保持开启</string>
 		<key>That didn't work.</key>
 		<string>未能成功。</string>
 		<key>Turn On</key>
