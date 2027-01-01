@@ -27,6 +27,7 @@ NSString *fontow_target_title(FontOWTarget target)
         case FontOWTargetItalic: return @"Italic";
         case FontOWTargetMono:   return @"Monospaced";
         case FontOWTargetClock:  return @"Lock Screen Clock";
+        case FontOWTargetArabic: return @"Arabic Font";
         default:                 return @"?";
     }
 }
@@ -40,6 +41,7 @@ NSString *fontow_target_path(FontOWTarget target)
         // Every clock style's font (".SF Soft Numeric" for the default one,
         // Rounded, Stencil, Rail, New York, ...): one collection.
         case FontOWTargetClock:  return @"/System/Library/Fonts/Core/ADTNumeric.ttc";
+        case FontOWTargetArabic: return @"/System/Library/Fonts/Core/SFArabic.ttf";
         default:                 return nil;
     }
 }
@@ -49,6 +51,12 @@ unsigned long long fontow_target_size(FontOWTarget target)
     struct stat st;
     NSString *path = fontow_target_path(target);
     return path && stat(path.fileSystemRepresentation, &st) == 0 ? (unsigned long long)st.st_size : 0;
+}
+
+// The title inside a sentence: "the system font", but "the Arabic font".
+static NSString *fontow_target_noun(FontOWTarget target)
+{
+    return target == FontOWTargetArabic ? @"Arabic font" : fontow_target_title(target).lowercaseString;
 }
 
 static NSString *fontow_dir(NSString *sub)
@@ -255,16 +263,18 @@ bool fontow_apply(FontOWTarget target, NSString *fontPath, FontOWProgress progre
     NSString *sourceError = nil;
     if (originalForPatch && !fontpatch_source_usable(originalForPatch, font, &sourceError)) {
         *result = [NSString stringWithFormat:@"%@ can't be used as the %@: %@", fontPath.lastPathComponent,
-                   fontow_target_title(target).lowercaseString, sourceError];
+                   fontow_target_noun(target), sourceError];
         log_user("[FONTOW] %s\n", (*result).UTF8String);
         return false;
     }
+    // Before adapting, and also for a font that needs no adapting.
+    if (originalForPatch) font = fontpatch_without_joined_scripts(originalForPatch, font);
     if (originalForPatch && fontpatch_needed(originalForPatch, font)) {
         NSString *patchError = nil;
         NSData *adapted = fontpatch_adapt(originalForPatch, font, &patchError, &note);
         if (!adapted) {
             *result = [NSString stringWithFormat:@"%@ can't be used as the %@: %@", fontPath.lastPathComponent,
-                       fontow_target_title(target).lowercaseString, patchError];
+                       fontow_target_noun(target), patchError];
             log_user("[FONTOW] %s\n", (*result).UTF8String);
             return false;
         }

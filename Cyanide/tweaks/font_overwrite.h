@@ -23,6 +23,7 @@ typedef NS_ENUM(NSInteger, FontOWTarget) {
     FontOWTargetItalic,
     FontOWTargetMono,
     FontOWTargetClock,      // the Lock Screen clock's styles
+    FontOWTargetArabic,     // Arabic text everywhere: iOS never takes it from the system font
     FontOWTargetCount,
 };
 

@@ -144,109 +144,109 @@
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?Not a font file\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?Not a font file\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：不是字体文件。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?Empty font collection\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?Empty font collection\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：字体集为空。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?Damaged font\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?Damaged font\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：字体已损坏。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?This font has PostScript \(CFF\) outlines; only TrueType outlines can be adapted\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?This font has PostScript \(CFF\) outlines; only TrueType outlines can be adapted\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：此字体采用 PostScript（CFF）轮廓；只有 TrueType 轮廓可以适配。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?Not a TrueType font\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?Not a TrueType font\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：不是 TrueType 字体。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?Damaged font \(a table runs past its end\)\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?Damaged font \(a table runs past its end\)\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：字体已损坏（有数据表超出文件末尾）。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?The font's glyph index \(loca\) is too short\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?The font's glyph index \(loca\) is too short\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：字体的字形索引（loca）过短。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?A glyph runs past the end of the glyph table\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?A glyph runs past the end of the glyph table\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：有字形超出了字形表末尾。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?A glyph is damaged\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?A glyph is damaged\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：有字形已损坏。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?A glyph outline is damaged\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?A glyph outline is damaged\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：有字形轮廓已损坏。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?A composite glyph is damaged\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?A composite glyph is damaged\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：有复合字形已损坏。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?The font has no (.+?) table\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?The font has no (.+?) table\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：此字体缺少 $2 表。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?Damaged font header\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?Damaged font header\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：字体头已损坏。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (?:System font: )?System font: empty font collection\.$</string>
+			<string>^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (?:System font: )?System font: empty font collection\.$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：系统字体：字体集为空。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+) \(adapted to the system font, kerning dropped, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+) \(adapted to the system font, kerning dropped, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”（已适配系统字体，已移除字距信息，已从每 em $2 单位缩放为 $3 单位）。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+) \(adapted to the system font, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+) \(adapted to the system font, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”（已适配系统字体，已从每 em $2 单位缩放为 $3 单位）。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+) \(adapted to all ([0-9]+) system fonts, kerning dropped, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+) \(adapted to all ([0-9]+) system fonts, kerning dropped, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”（已适配全部 $2 种系统字体，已移除字距信息，已从每 em $3 单位缩放为 $4 单位）。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+) \(adapted to all ([0-9]+) system fonts, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+) \(adapted to all ([0-9]+) system fonts, scaled from ([0-9]+) to ([0-9]+) units\)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”（已适配全部 $2 种系统字体，已从每 em $3 单位缩放为 $4 单位）。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
@@ -318,31 +318,31 @@
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>(?s)^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock): (.+)$</string>
+			<string>(?s)^(.+?) can't be used as the (?:system font|italic|monospaced|lock screen clock|Arabic font): (.+)$</string>
 			<key>template</key>
 			<string>无法使用“$1”替换此系统字体：$2</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+) \(adapted to the system font\)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+) \(adapted to the system font\)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”（已适配系统字体）。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+) \(adapted to all ([0-9]+) system fonts\)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+) \(adapted to all ([0-9]+) system fonts\)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”（已适配全部 $2 种系统字体）。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) replaced with (.+)\. Respring to see it; restart or Restore to undo\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) replaced with (.+)\. Respring to see it; restart or Restore to undo\.$</string>
 			<key>template</key>
 			<string>已替换为“$1”。注销后即可看到；重启设备或使用“恢复”可撤销。</string>
 		</dict>
 		<dict>
 			<key>pattern</key>
-			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock) restored\. Respring to see it\.$</string>
+			<string>^(?:System Font|Italic|Monospaced|Lock Screen Clock|Arabic Font) restored\. Respring to see it\.$</string>
 			<key>template</key>
 			<string>已恢复原字体。注销后即可看到。</string>
 		</dict>
@@ -4632,8 +4632,8 @@ Control Center Blur: with Color, Control Center's own uncolored blur shows for a
 通知横幅：在锁定屏幕上，iOS 会把通知绘制成一整块模糊背景，再裁切出圆角形状。选择“颜色”后，通知会脱离这块背景，在锁定屏幕上显示为直角（使用 lara 的文件也是如此）；其他位置的横幅仍为圆角。
 
 控制中心模糊：选择“颜色”后，控制中心关闭时会短暂露出系统自带的无色模糊，因为 iOS 会单独为它播放淡出效果。</string>
-		<key>Replaces a system font in memory: nothing on the sealed system volume changes, and a restart always brings the original back; Restore does it without one (the original is backed up first). Import a .ttf, .otf or .ttc from Files, tap it and pick the font to replace; it has to be the same size or smaller. A plain font is adapted to the system font on the device first (its weights and names, as lara's font patcher does; kerning is dropped if it has to be scaled). Fonts with PostScript (CFF) outlines can't be adapted. Lock Screen Clock changes every clock style at once; the weight slider has no effect on the new font. If SpringBoard keeps crashing after the respring, force-restart the device.</key>
-		<string>在内存中替换系统字体：已密封的系统卷不会有任何改动，重启后总会恢复原字体；也可以用“恢复”直接还原，无需重启（替换前会先备份原字体）。从“文件”中导入 .ttf、.otf 或 .ttc，轻点它，再选择要替换的字体；新字体的大小不能超过原字体。普通字体会先按设备上的系统字体进行适配（字重和名称，做法与 lara 的字体修补工具相同；如需缩放，字偶间距信息会丢弃）。采用 PostScript（CFF）轮廓的字体无法适配。“锁定屏幕时钟”会一次更改所有时钟样式，字重滑块对新字体无效。如果注销后 SpringBoard 反复崩溃，请强制重启设备。</string>
+		<key>Replaces a system font in memory: nothing on the sealed system volume changes, and a restart always brings the original back; Restore does it without one (the original is backed up first). Import a .ttf, .otf or .ttc from Files, tap it and pick the font to replace; it has to be the same size or smaller. A plain font is adapted to the system font on the device first (its weights and names, as lara's font patcher does; kerning is dropped if it has to be scaled). Fonts with PostScript (CFF) outlines can't be adapted. Lock Screen Clock changes every clock style at once; the weight slider has no effect on the new font. For Arabic text, pick an Arabic font and replace Arabic Font: iOS doesn't join the letters in any other system font. If SpringBoard keeps crashing after the respring, force-restart the device.</key>
+		<string>在内存中替换系统字体：已密封的系统卷不会有任何改动，重启后总会恢复原字体；也可以用“恢复”直接还原，无需重启（替换前会先备份原字体）。从“文件”中导入 .ttf、.otf 或 .ttc，轻点它，再选择要替换的字体；新字体的大小不能超过原字体。普通字体会先按设备上的系统字体进行适配（字重和名称，做法与 lara 的字体修补工具相同；如需缩放，字偶间距信息会丢弃）。采用 PostScript（CFF）轮廓的字体无法适配。“锁定屏幕时钟”会一次更改所有时钟样式，字重滑块对新字体无效。如果要更改阿拉伯文，请选择阿拉伯文字体并替换“阿拉伯文字体”：iOS 在其他系统字体中不会连接阿拉伯字母。如果注销后 SpringBoard 反复崩溃，请强制重启设备。</string>
 		<key>Tap an app to open it with JIT (for emulators and similar apps). Only apps signed with a development profile can get it. JIT lasts until the app quits; some apps can't tell it's on.</key>
 		<string>轻点 App 即可启用 JIT 并打开（适用于模拟器等 App）。只有使用开发描述文件签名的 App 才能启用。JIT 在 App 退出前一直有效；有些 App 无法识别 JIT 已启用。</string>
 		<key>Enable Debug Overlay</key>
@@ -6842,6 +6842,8 @@ Cyanide 会修改 CallServices 系统文件，并尽可能保留备份。你可�
 		<string>等宽字体</string>
 		<key>Lock Screen Clock</key>
 		<string>锁定屏幕时钟</string>
+		<key>Arabic Font</key>
+		<string>阿拉伯文字体</string>
 		<key>Pick a .ttf, .otf or .ttc font.</key>
 		<string>请选择 .ttf、.otf 或 .ttc 字体。</string>
 		<key>The font couldn't be copied.</key>

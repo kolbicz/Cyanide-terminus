@@ -163,7 +163,7 @@ his permission.
 | **3-App Limit** | Free the 3-app slots of a free Apple ID's sideloaded apps |
 | **Wallet Card Art** | Replace a Wallet card's picture with your own (cosmetic, restorable) |
 | **App Decrypt** | Make a decrypted IPA of an installed App Store app |
-| **Font Overwrite** | Replace the system font, its italic and monospaced variants, or the Lock Screen clock, in memory only; plain fonts are adapted on the device |
+| **Font Overwrite** | Replace the system font, its italic and monospaced variants, the Arabic font, or the Lock Screen clock, in memory only; plain fonts are adapted on the device |
 | **MobileGestalt** | Change the values iOS uses to decide which features your device has |
 | **Tendies Wallpapers** | Import `.tendies` wallpapers |
 

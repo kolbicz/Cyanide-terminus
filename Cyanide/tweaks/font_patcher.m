@@ -512,6 +512,122 @@ static NSMutableDictionary<NSString *, NSData *> *fp_adapt_tables(NSDictionary<N
     return out;
 }
 
+#pragma mark - Scripts iOS keeps in fonts of their own
+
+// Scripts that are unreadable without joining or clusters. Thai, Lao and
+// Hebrew stay: they are readable letter by letter.
+static BOOL fp_joined_script(uint32_t c)
+{
+    static const uint32_t r[][2] = {
+        { 0x0600, 0x07FF }, { 0x0840, 0x0DFF },     // Arabic, Syriac, Thaana, N'Ko; the Indic scripts
+        { 0x0F00, 0x109F }, { 0x1780, 0x18AF },     // Tibetan, Myanmar; Khmer, Mongolian
+        { 0xA8E0, 0xA8FF }, { 0xA9E0, 0xA9FF }, { 0xAA60, 0xAA7F },
+        { 0xFB50, 0xFDFF }, { 0xFE70, 0xFEFC },     // Arabic presentation forms
+    };
+    for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); i++) if (c >= r[i][0] && c <= r[i][1]) return YES;
+    return NO;
+}
+
+typedef struct { uint32_t first, last, glyph; } FPCmapGroup;
+
+// The Unicode mapping of a cmap table as FPCmapGroups in ascending order, from
+// its format 12 subtable, else format 4. nil without one, or when it's damaged.
+static NSData *fp_cmap_groups(NSData *cmap)
+{
+    const uint8_t *b = cmap.bytes;
+    size_t n = cmap.length, best = 0;
+    if (n < 4) return nil;
+    int bestFormat = 0;
+    for (uint16_t i = 0, count = rd16(b + 2); i < count && 4 + (size_t)i * 8 + 8 <= n; i++) {
+        const uint8_t *r = b + 4 + i * 8;
+        uint16_t platform = rd16(r), encoding = rd16(r + 2);
+        size_t off = rd32(r + 4);
+        if (off + 16 > n || !(platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10)))) continue;
+        int format = rd16(b + off);
+        if ((format == 12 || format == 4) && format > bestFormat) { bestFormat = format; best = off; }
+    }
+    if (!bestFormat) return nil;
+    const uint8_t *t = b + best;
+    size_t room = n - best;
+    NSMutableData *out = [NSMutableData data];
+    if (bestFormat == 12) {
+        uint32_t groups = rd32(t + 12), next = 0;
+        if (16 + (uint64_t)groups * 12 > room) return nil;
+        for (uint32_t i = 0; i < groups; i++) {
+            FPCmapGroup g = { rd32(t + 16 + i * 12), rd32(t + 20 + i * 12), rd32(t + 24 + i * 12) };
+            if (g.first < next || g.last < g.first || g.last > 0x10FFFF) return nil;
+            next = g.last + 1;
+            [out appendBytes:&g length:sizeof(g)];
+        }
+        return out;
+    }
+    size_t seg = rd16(t + 6) / 2;
+    if (16 + seg * 8 > room) return nil;
+    const uint8_t *ends = t + 14, *starts = ends + seg * 2 + 2, *deltas = starts + seg * 2, *offsets = deltas + seg * 2;
+    uint32_t next = 0;
+    for (size_t i = 0; i < seg; i++) {
+        uint32_t first = rd16(starts + i * 2), last = rd16(ends + i * 2);
+        uint16_t delta = rd16(deltas + i * 2), offset = rd16(offsets + i * 2);
+        if (first < next || last < first) return nil;
+        next = last + 1;
+        for (uint32_t c = first; c <= last && c != 0xFFFF; c++) {
+            uint16_t glyph = (uint16_t)(c + delta);
+            if (offset) {
+                size_t at = (size_t)(offsets + i * 2 - t) + offset + (c - first) * 2;
+                if (at + 2 > room) return nil;
+                glyph = rd16(t + at);
+                if (glyph) glyph = (uint16_t)(glyph + delta);
+            }
+            if (!glyph) continue;
+            FPCmapGroup g = { c, c, glyph };
+            [out appendBytes:&g length:sizeof(g)];
+        }
+    }
+    return out;
+}
+
+static BOOL fp_cmap_has(NSData *groups, uint32_t c)
+{
+    const FPCmapGroup *g = groups.bytes;
+    for (size_t i = 0; i < groups.length / sizeof(*g); i++) if (c >= g[i].first && c <= g[i].last) return YES;
+    return NO;
+}
+
+NSData *fontpatch_without_joined_scripts(NSData *target, NSData *source)
+{
+    NSString *why = nil;
+    if (fp_face_count(target) != 1) return source;
+    NSMutableDictionary<NSString *, NSData *> *s = fp_tables(source, &why);
+    NSData *theirs = fp_cmap_groups(fp_tables(target, &why)[@"cmap"]), *ours = fp_cmap_groups(s[@"cmap"]);
+    if (!theirs || !ours) return source;
+    NSMutableData *kept = [NSMutableData data];
+    uint32_t count = 0, removed = 0;
+    const FPCmapGroup *g = ours.bytes;
+    for (size_t i = 0; i < ours.length / sizeof(*g); i++) {
+        BOOL open = NO;
+        FPCmapGroup run = { 0, 0, 0 };
+        for (uint32_t c = g[i].first; c <= g[i].last; c++) {
+            BOOL keep = !fp_joined_script(c) || fp_cmap_has(theirs, c);
+            if (keep && !open) { run = (FPCmapGroup){ c, c, g[i].glyph + (c - g[i].first) }; open = YES; }
+            if (keep) run.last = c;
+            else removed++;
+            if (open && (!keep || c == g[i].last)) {
+                ap32(kept, run.first); ap32(kept, run.last); ap32(kept, run.glyph);
+                count++; open = NO;
+            }
+        }
+    }
+    if (!removed) return source;
+    NSMutableData *cmap = [NSMutableData data];
+    ap16(cmap, 0); ap16(cmap, 1);                       // one subtable: Windows, full Unicode
+    ap16(cmap, 3); ap16(cmap, 10); ap32(cmap, 12);
+    ap16(cmap, 12); ap16(cmap, 0); ap32(cmap, 16 + count * 12); ap32(cmap, 0); ap32(cmap, count);
+    [cmap appendData:kept];
+    s[@"cmap"] = cmap;
+    printf("[FONTPATCH] %u letter(s) of joined scripts left to the system's own fonts\n", removed);
+    return fp_assemble(s);
+}
+
 // A collection whose fonts share every table they have in common (here: all
 // the glyph tables), so it's barely bigger than one font.
 static NSData *fp_assemble_collection(NSArray<NSDictionary<NSString *, NSData *> *> *faces)

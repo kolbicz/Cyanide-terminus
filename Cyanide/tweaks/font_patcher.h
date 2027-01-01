@@ -38,6 +38,14 @@ BOOL fontpatch_source_usable(NSData *target, NSData *source, NSString **why);
 // names).
 BOOL fontpatch_is_adapted(NSData *font);
 
+// iOS doesn't join letters or form clusters in the fonts it uses as its main
+// system font: Arabic, Hindi and similar scripts come from fonts of their own
+// (SFArabic.ttf, ...). A replacement that has those letters itself would show
+// every Arabic letter on its own. Returns `source` without the letters of such
+// scripts that the single font `target` doesn't have either, so iOS keeps
+// asking the script's own font; `source` itself when there is nothing to do.
+NSData *fontpatch_without_joined_scripts(NSData *target, NSData *source);
+
 // The font's family name (name ID 1, else 4), or nil.
 NSString *fontpatch_family_name(NSData *font);
 
