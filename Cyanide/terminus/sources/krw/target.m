@@ -372,8 +372,14 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             configured.transientZeroWrite = YES;
             configured.zeroMapCount = 1;
             if (redirectGeometry) {
+                // The native S6 zero graph loads to completion and then
+                // publishes a growing parser value into the word it cleared
+                // (observed on iPhone15,2 and iPhone15,3 on 24A446 in jinsb),
+                // so a word never stays at zero. Use the two-map zero graph
+                // (stops at post-store reject) and keep native S6 reads.
+                configured.zeroMapCount = 2;
                 read = &kReadS6;
-                zero = &kZeroS6;
+                zero = &kZeroRedirect;
             }
             break;
         case 7:
