@@ -263,6 +263,10 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
         layout->socketPIDHashDescriptor &&
         layout->socketApertureCountPointer &&
         layout->socketApertureTablePointer && layout->socketDebug;
+    // On non-legacy geometry a socket setup failure that cleaned everything
+    // back up leaves the working ANE carrier intact: stay on ANE rather than
+    // failing the whole session (jinsb's socketOptional policy).
+    configured.socketOptional = !legacyGeometry;
 
     // The live ANE service supplies the subtype. The exact kernelcache
     // supplies the plane geometry. Together they select one sealed carrier

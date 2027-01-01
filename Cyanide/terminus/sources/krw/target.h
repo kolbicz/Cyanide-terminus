@@ -22,6 +22,9 @@ typedef struct {
     // The stable socket path is available only after the exact kernelcache
     // resolver proves every global that its one-time setup reads.
     BOOL socketCompatible;
+    // A failed, fully cleaned-up socket setup falls back to the ANE carrier
+    // instead of failing KRW initialization (used on non-legacy geometry).
+    BOOL socketOptional;
     // Some confirmed carriers return a live program after their mapped store.
     BOOL acceptsCompletedLoad;
     // True only on device_has_mte() hardware (iPhone18+, iPad17+). Non-MTE

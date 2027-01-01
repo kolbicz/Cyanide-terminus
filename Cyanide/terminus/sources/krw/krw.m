@@ -1211,6 +1211,22 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
     NSError *carrierError = nil;
     if (![self openStableSocketCarrierWithError:&carrierError]) {
+        // Where the socket carrier is optional, a setup that failed and put
+        // everything back leaves the ANE carrier usable (jinsb socketOptional).
+        NSString *why = carrierError.localizedDescription ?: @"";
+        const BOOL unclean = [why containsString:@"cleanup"] ||
+            [why containsString:@"restore failed"] ||
+            [why containsString:@"retained"];
+        if (_target.socketOptional && !unclean &&
+            ![self isStableSocketCarrierActive]) {
+            [self emit:[NSString stringWithFormat:
+                @"KRW socket carrier unavailable (%@); staying on ANE", why]];
+            _target.socketCompatible = NO;
+            _lastError = @"";
+            [self selectRuntimePrimitives];
+            [self emit:@"KRW carrier selected: ANE"];
+            return YES;
+        }
         if (error) *error = carrierError;
         return NO;
     }
