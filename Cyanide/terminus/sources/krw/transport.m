@@ -155,6 +155,25 @@ BOOL KRWIsUnkeyedPostStoreReject(NSError *error) {
     return NO;
 }
 
+static BOOL KRWIsCode57Refusal(NSError *error) {
+    // ANE code 57 ("Program load failed - operation not permitted (check
+    // entitlements)") is aned refusing a precompiled model handed over
+    // directly, before program creation. Safe to retry via compiler clone.
+    NSMutableSet<NSValue *> *seen = [NSMutableSet set];
+    NSError *cursor = error;
+    while (cursor &&
+           ![seen containsObject:[NSValue valueWithNonretainedObject:cursor]]) {
+        [seen addObject:[NSValue valueWithNonretainedObject:cursor]];
+        if ([cursor.domain isEqualToString:@"com.apple.appleneuralengine"] &&
+            cursor.code == 57) {
+            return YES;
+        }
+        id next = cursor.userInfo[NSUnderlyingErrorKey];
+        cursor = [next isKindOfClass:NSError.class] ? next : nil;
+    }
+    return NO;
+}
+
 static BOOL KRWIsReadPostStoreReject(NSError *error) {
     // Accept this reject only after the caller verifies and restores the relay.
     return [error.domain isEqualToString:@"com.apple.appleneuralengine"] &&
@@ -332,6 +351,7 @@ static BOOL KRWDirectLoadClonedModel(
     NSUInteger _sequence;
     BOOL _useCloneTransport;
     BOOL _cloneOnDirectFailure;
+    BOOL _code57CloneFallbackTried;
     BOOL _traceCarrierLifetime;
     BOOL _cloneDialectResolved;
     BOOL _stopReadRetriesAfterObservedStore;
@@ -340,6 +360,23 @@ static BOOL KRWDirectLoadClonedModel(
 @end
 
 @implementation KRWTransport
+
+// ANE architecture name without the trailing variant letter ("h13", "h14",
+// "h18"), matching what KRWCloneMLIR expects before appending "g".
+- (NSString *)deviceCloneArchitectureName {
+    Class info = NSClassFromString(@"_ANEDeviceInfo");
+    SEL subType = NSSelectorFromString(@"aneSubType");
+    if (![(id)info respondsToSelector:subType]) return nil;
+    id value = ((id (*)(id, SEL))objc_msgSend)((id)info, subType);
+    if (![value isKindOfClass:NSString.class]) return nil;
+    NSString *lower = [(NSString *)value lowercaseString];
+    NSUInteger end = 1;
+    while (end < lower.length &&
+           [lower characterAtIndex:end] >= '0' &&
+           [lower characterAtIndex:end] <= '9') ++end;
+    if (end != 3 || ![lower hasPrefix:@"h"]) return nil;
+    return [lower substringToIndex:end];
+}
 
 - (void)setStopReadRetriesAfterObservedStore:(BOOL)enabled {
     @synchronized (self) {
@@ -1051,6 +1088,44 @@ static BOOL KRWDirectLoadClonedModel(
                 }
                 [[NSFileManager defaultManager] removeItemAtURL:url
                                                            error:nil];
+            }
+            // Generic code-57 direct-load refusal fallback for subtypes that
+            // do not already have direct-first clone configured (H13 uses
+            // _cloneOnDirectFailure below). aned refuses precompiled direct
+            // loads with code 57 on some devices/builds; switch once to the
+            // compiler clone under ANE's own architecture name and repeat
+            // the store once (code 57 is a pre-creation refusal, no store ran).
+            if (!_useCloneTransport && !_cloneOnDirectFailure &&
+                !_code57CloneFallbackTried &&
+                !result.loaded && !result.exceptionRaised &&
+                result.programHandle == 0 &&
+                KRWIsCode57Refusal(result.loadError) &&
+                !KRWIsUnkeyedPostStoreReject(result.loadError)) {
+                NSString *architecture = [self deviceCloneArchitectureName];
+                NSData *current = architecture ?
+                    KRWCloneMLIR(architecture, NO) : nil;
+                NSData *legacy = architecture ?
+                    KRWCloneMLIR(architecture, YES) : nil;
+                if (architecture.length == 3 && current && legacy &&
+                    [(id)_modelClass respondsToSelector:
+                        NSSelectorFromString(@"modelAtURL:key:mpsConstants:")] &&
+                    [_client respondsToSelector:
+                        NSSelectorFromString(@"compileModel:options:qos:error:")] &&
+                    [_client respondsToSelector:
+                        NSSelectorFromString(@"connectionForLoadingModel:options:")]) {
+                    _code57CloneFallbackTried = YES;
+                    _cloneArchitecture = architecture;
+                    _cloneMLIR = current;
+                    _legacyCloneMLIR = legacy;
+                    _cloneDialectResolved = NO;
+                    _useCloneTransport = YES;
+                    fprintf(stderr,
+                        "KRW TRANSPORT code-57 clone fallback engages arch=%s op=%s\n",
+                        architecture.UTF8String ?: "?",
+                        operationName.UTF8String ?: "?");
+                    return [self loadClonedModelData:data
+                                           operation:operation error:error];
+                }
             }
             // Never repeat a post-store reject through the clone fallback:
             // its store already landed even though the load reported failure.
