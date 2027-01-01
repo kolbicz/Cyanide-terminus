@@ -2439,6 +2439,8 @@ Applied in memory: after a respring or restart, also one from these buttons, the
 		<string>主屏幕上下边距</string>
 		<key>Home extra bottom</key>
 		<string>主屏幕下边距</string>
+		<key>Below 0 moves the icons down. They stop at the Search button. With that turned off in iOS Settings, under Home Screen &amp; App Library, they can go down to the Dock.</key>
+		<string>小于 0 时图标会向下移动，并停在“搜索”按钮上方。如果在 iOS“设置”的“主屏幕与 App 资源库”中关闭该按钮，图标可以一直移到程序坞上方。</string>
 		<key>Home extra left</key>
 		<string>主屏幕左边距</string>
 		<key>Home extra right</key>

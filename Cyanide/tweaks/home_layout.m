@@ -972,7 +972,7 @@ static bool rc_read_icon_info(uint64_t cfg, RC_SBIconImageInfo *out)
 // A negative extra moves icons outward. How far depends on the stock margin,
 // which differs per device: 8 pt stay free at the sides, the top row stays
 // below the status bar (it ends at about 2/3 of the stock margin) and the
-// bottom row's labels above the search button. Pages that already end above
+// bottom row's labels above the search button, or the Dock without it. Pages that already end above
 // the dock have next to no bottom margin; nothing to gain there.
 static double rc_outward_limited(double native, double extra, double floor)
 {
@@ -980,13 +980,25 @@ static double rc_outward_limited(double native, double extra, double floor)
     return fmax(native + extra, fmin(native, floor));
 }
 
-static RC_UIEdgeInsets rc_insets_with_extra(const RC_UIEdgeInsets *native, const RC_UIEdgeInsets *extra)
+// How far down the icons may go: the margin that has to stay below them.
+// dockTop is how far the Dock reaches up from the bottom of the screen, or 0
+// while the Search button is there. An icon's label ends about 21 pt below the
+// grid; 8 pt stay free above the Dock.
+static double rc_bottom_floor(double native, double dockTop)
+{
+    if (native < 100.0) return native;
+    double floor = native - 36.0;
+    return dockTop > 0.0 ? fmin(floor, fmax(dockTop + 29.0, native - 100.0)) : floor;
+}
+
+static RC_UIEdgeInsets rc_insets_with_extra(const RC_UIEdgeInsets *native, const RC_UIEdgeInsets *extra,
+                                            double dockTop)
 {
     return (RC_UIEdgeInsets){
         .top    = rc_outward_limited(native->top, extra->top, native->top * 0.72),
         .left   = rc_outward_limited(native->left, extra->left, 8.0),
         .bottom = rc_outward_limited(native->bottom, extra->bottom,
-                                     native->bottom >= 100.0 ? native->bottom - 36.0 : native->bottom),
+                                     rc_bottom_floor(native->bottom, dockTop)),
         .right  = rc_outward_limited(native->right, extra->right, 8.0),
     };
 }
@@ -994,7 +1006,7 @@ static RC_UIEdgeInsets rc_insets_with_extra(const RC_UIEdgeInsets *native, const
 // Stock insets + extra. As for the icon size, the stock value is remembered
 // next to the one we set, so a second run doesn't add the padding twice.
 static RC_UIEdgeInsets rc_padded_insets(const RC_UIEdgeInsets *cur, const RC_UIEdgeInsets *extra,
-                                        NSString *where)
+                                        double dockTop, NSString *where)
 {
     NSString *nativeKey = [@"LayoutInsetsNative" stringByAppendingString:where];
     NSString *appliedKey = [@"LayoutInsetsApplied" stringByAppendingString:where];
@@ -1008,7 +1020,7 @@ static RC_UIEdgeInsets rc_padded_insets(const RC_UIEdgeInsets *cur, const RC_UIE
         native = *cur;
         rc_insets_to_defaults(nativeKey, &native);
     }
-    RC_UIEdgeInsets out = rc_insets_with_extra(&native, extra);
+    RC_UIEdgeInsets out = rc_insets_with_extra(&native, extra, dockTop);
     RC_UIEdgeInsets asked = { native.top + extra->top, native.left + extra->left,
                               native.bottom + extra->bottom, native.right + extra->right };
     if (!rc_insets_equal(&asked, &out)) {
@@ -1019,6 +1031,37 @@ static RC_UIEdgeInsets rc_padded_insets(const RC_UIEdgeInsets *cur, const RC_UIE
     if (haveApplied && !rc_insets_equal(&applied, &out)) rc_insets_to_defaults(prevKey, &applied);
     rc_insets_to_defaults(appliedKey, &out);
     return out;
+}
+
+// Whether "Show on Home Screen" is off under Settings > Home Screen & App
+// Library > Search. SpringBoard has no value until someone changes it.
+static bool rc_search_button_off(void)
+{
+    uint64_t defaults = r_msg2_main(r_class("NSUserDefaults"), "standardUserDefaults", 0, 0, 0, 0);
+    uint64_t key = r_cfstr("SBHomeScreenShowsSearchAffordance");
+    uint64_t value = r_is_objc_ptr(defaults) && key
+        ? r_msg2_main(defaults, "objectForKey:", key, 0, 0, 0) : 0;
+    if (!r_last_main_ok() || !r_is_objc_ptr(value) || !r_responds(value, "boolValue")) return false;
+    bool shown = (r_msg2_main(value, "boolValue", 0, 0, 0, 0) & 0xff) != 0;
+    return r_last_main_ok() && !shown;
+}
+
+// How far the iPhone's Dock reaches up from the bottom of the screen. 0 when
+// that isn't known, or when the iPad Dock is there instead.
+static double rc_dock_top(uint64_t mgr)
+{
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"FloatingDockEnabled"]) return 0.0;
+    uint64_t root = r_msg2_main(mgr, "rootFolderController", 0, 0, 0, 0);
+    uint64_t view = r_responds(root, "rootFolderView") ? r_msg2_main(root, "rootFolderView", 0, 0, 0, 0) : 0;
+    uint64_t dock = r_responds(view, "dockView") ? r_msg2_main(view, "dockView", 0, 0, 0, 0) : 0;
+    uint64_t back = r_responds(dock, "backgroundView") ? r_msg2_main(dock, "backgroundView", 0, 0, 0, 0) : 0;
+    struct { double x, y, w, h; } d = {0}, b = {0};
+    if (!r_is_objc_ptr(back) ||
+        !r_msg2_main_struct_ret(dock, "bounds", &d, sizeof(d), NULL, 0, NULL, 0, NULL, 0, NULL, 0) ||
+        !r_msg2_main_struct_ret(back, "frame", &b, sizeof(b), NULL, 0, NULL, 0, NULL, 0, NULL, 0)) return 0.0;
+    double top = d.h - b.y;
+    printf("[LAYOUT26] Dock %.1fx%.1f, its background at %.1f, %.1f high\n", d.w, d.h, b.y, b.h);
+    return b.y >= 0.0 && b.h > 40.0 && d.w < 500.0 && top > 60.0 && top < 200.0 ? top : 0.0;
 }
 
 static uint64_t rc_layout_config_for_location(uint64_t provider, const char *location)
@@ -1262,12 +1305,13 @@ static bool ds_layout26_apply_shared(uint64_t ctrl, uint64_t mgr,
 
     *unavailable = false;
     bool ok = true;
+    double dockTop = homeExtra->bottom < -36.0 && rc_search_button_off() ? rc_dock_top(mgr) : 0.0;
     for (int i = 0; i < N; i++) {
         if (!t[i].cfg) continue;
         RC_SBIconImageInfo info = rc_scaled_icon_info(t[i].cfg, t[i].dock ? dockScale : homeScale,
                                                       t[i].where, "LAYOUT26");
         RC_UIEdgeInsets insets = rc_padded_insets(&t[i].insets, t[i].dock ? dockExtra : homeExtra,
-                                                  t[i].where);
+                                                  dockTop, t[i].where);
         rc_set_icon_info_on(t[i].cfg, 0, &info, /*async=*/false);
         rc_set_insets_on(t[i].cfg, 0, &insets);
         // The read-back decides, not the setters' replies.

@@ -21,9 +21,9 @@ main = r"""
 typedef struct { double top, left, bottom, right; } RC_UIEdgeInsets;
 %s
 int main(int c, char **v) {
-    double n[8]; for (int i = 0; i < 8; i++) n[i] = atof(v[i + 1]);
+    double n[9]; for (int i = 0; i < 9; i++) n[i] = atof(v[i + 1]);
     RC_UIEdgeInsets a = {n[0], n[1], n[2], n[3]}, e = {n[4], n[5], n[6], n[7]};
-    RC_UIEdgeInsets o = rc_insets_with_extra(&a, &e);
+    RC_UIEdgeInsets o = rc_insets_with_extra(&a, &e, n[8]);
     printf("%%f %%f %%f %%f", o.top, o.left, o.bottom, o.right);
 }
 """ % SOURCE[start:end]
@@ -32,8 +32,8 @@ with tempfile.TemporaryDirectory() as d:
     (Path(d) / "t.c").write_text(main)
     subprocess.run(["clang", "-Wall", "-Werror", "-o", f"{d}/t", f"{d}/t.c"], check=True)
 
-    def run(native, extra):
-        out = subprocess.run([f"{d}/t", *map(str, (*native, *extra))], check=True, capture_output=True, text=True)
+    def run(native, extra, dock_top=0):
+        out = subprocess.run([f"{d}/t", *map(str, (*native, *extra, dock_top))], check=True, capture_output=True, text=True)
         return [float(x) for x in out.stdout.split()]
 
     def same(got, want):
@@ -51,17 +51,28 @@ with tempfile.TemporaryDirectory() as d:
         assert 0 <= native[2] - bottom <= 36, (name, bottom)
     # Within the limits the number is used as typed, each side on its own.
     same(run((94, 35, 250.67, 35), (-10, -20, -30, 0)), (84, 15, 220.67, 35))
+    # Without the Search button the icons may go down to the Dock, which reaches
+    # up 134.5 pt on a 17 Pro Max: 21 pt for the labels and 8 pt stay free.
+    big = (94, 35, 250.67, 35)
+    assert abs(run(big, (0, 0, -100, 0), 134.5)[2] - 163.5) < 0.01
+    same(run(big, (0, 0, -60, 0), 134.5), (94, 35, 190.67, 35))
+    same(run(big, (0, 0, -100, 0)), (94, 35, 214.67, 35))
+    same(run(big, (0, 0, -100, 0), 200), (94, 35, 214.67, 35))          # never less room than with it
+    same(run(big, (0, 0, -400, 0), 61), (94, 35, 150.67, 35))
+    same(run((90, 21, 0, 21), (0, 0, -100, 0), 134.5), (90, 21, 0, 21))
     # A stock margin already under the limit stays as it is.
     same(run((94, 4, 250.67, 4), (0, -10, 0, -10)), (94, 4, 250.67, 4))
 
 # Every way to the setters goes through the limit; the fallback can't move outward.
-assert "RC_UIEdgeInsets out = rc_insets_with_extra(&native, extra);" in SOURCE
+assert "RC_UIEdgeInsets out = rc_insets_with_extra(&native, extra, dockTop);" in SOURCE
 assert SOURCE.index("exB = fmax(exB, 0.0);") < SOURCE.index("RC_UIEdgeInsets extra = isDock")
 
 rows = SETTINGS[SETTINGS.index("- (NSArray<NSDictionary *> *)layoutExtrasRows"):]
 rows = rows[:rows.index("\n}\n")]
 mins = dict(re.findall(r'@"title": @"((?:Home|Dock) [^"]+)",\s*@"min": ([^,]+),', rows))
-assert all(mins[f"Home extra {s}"] in ("side", "@-40") for s in ("left", "right", "top", "bottom")), mins
+assert all(mins[f"Home extra {s}"] in ("side", "@-40") for s in ("left", "right", "top")), mins
+assert mins["Home extra bottom"] == "@-100", mins
+assert "homeExtra->bottom < -36.0 && rc_search_button_off() ? rc_dock_top(mgr) : 0.0" in SOURCE
 assert mins["Dock extra left"] == mins["Dock extra right"] == "@0", mins
 # The number pads have no minus key.
 assert 'if ([row[@"min"] doubleValue] < 0) field.keyboardType = UIKeyboardTypeNumbersAndPunctuation;' in SETTINGS
