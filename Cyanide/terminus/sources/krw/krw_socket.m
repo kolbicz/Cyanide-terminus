@@ -46,13 +46,17 @@ static BOOL IsSocketPreflightPointer(uint64_t value, uint32_t bits,
 }
 
 // A 42-bit pmap can expose page-table pages through a separate physical
-// aperture whose addresses begin with 0xfffffd. These are kernel mappings,
-// but they are not 42-bit logical pointers and do not carry an MTE allocation
-// tag. Keep the complete address. The page-table walk and marker readback
-// below prove the mapping before the socket uses it.
+// aperture whose addresses have 0xfffffd in bits 55:40 once the four-bit MTE
+// tag in bits 59:56 is masked off (bits 63:60 are 0xf). Keep the complete raw
+// address: a tagged aperture VA (e.g. 0xf3fffd...) has bit 41 == 0, so running
+// it through the 42-bit canonicalizer would zero-extend and mangle it. The
+// page-table walk and marker readback below prove the mapping before the
+// socket uses it.
 static BOOL IsSocketAperturePointer(uint64_t value, uint32_t bits) {
     return bits == 42 && value != 0 && value != UINT64_MAX &&
-        (value >> 40) == UINT64_C(0xfffffd);
+        (value >> 60) == UINT64_C(0xf) &&
+        ((value | UINT64_C(0x0f00000000000000)) >> 40) ==
+            UINT64_C(0xfffffd);
 }
 
 static uint64_t SocketMappingPointer(uint64_t raw, uint32_t bits,
@@ -201,6 +205,22 @@ typedef struct {
     __block NSUInteger reads = 0;
     BOOL (^readWord)(uint64_t, uint64_t *, NSString *) =
         ^BOOL(uint64_t address, uint64_t *value, NSString *label) {
+            if (reads >= 256) {
+                failure = @"socket carrier setup reached its 256-read limit";
+                return NO;
+            }
+            if (![self readAtAddress:address output:value
+                                size:sizeof(*value)
+                               error:&operationError]) {
+                failure = [NSString stringWithFormat:@"%@ read failed: %@",
+                    label, operationError.localizedDescription ?: @"unknown"];
+                return NO;
+            }
+            ++reads;
+            return YES;
+        };
+    BOOL (^readWord32)(uint64_t, uint32_t *, NSString *) =
+        ^BOOL(uint64_t address, uint32_t *value, NSString *label) {
             if (reads >= 256) {
                 failure = @"socket carrier setup reached its 256-read limit";
                 return NO;
@@ -386,6 +406,12 @@ typedef struct {
             // * 16 KiB, the arithmetic fits, and the mapped kernel span is
             // valid. Scan at most 64 ranges, starting with the first range.
             // Never read a candidate alias before these checks.
+            // XNU's physical-aperture range record is 24 bytes: a 64-bit
+            // physical start at +0, a 64-bit virtual start at +8, and a
+            // 32-bit page count at +16 followed by 4 bytes of padding.
+            // Return 0 for a slot that is empty, malformed, or does not map
+            // this physical page so the remaining live slots are still tried;
+            // return -1 only when a kernel read itself failed (failure set).
             NSInteger (^tryRange)(unsigned, uint64_t, uint64_t *) =
                 ^NSInteger(unsigned rangeIndex, uint64_t physical,
                            uint64_t *alias) {
@@ -398,20 +424,16 @@ typedef struct {
                                               kernelUsesMTE) ||
                     !IsSocketPreflightPointer(lastField, vaBits,
                                               kernelUsesMTE)) {
-                    failure = @"physical-aperture table entry is invalid";
-                    return -1;
+                    return 0;
                 }
                 if (!range->boundsLoaded) {
-                    uint64_t countWord = 0;
+                    uint32_t pageCount32 = 0;
                     if (!readWord(entry, &range->physicalStart,
                                   @"physical-aperture range start") ||
-                        !readWord(lastField, &countWord,
-                                  @"physical-aperture page count")) return -1;
-                    if (countWord > UINT32_MAX) {
-                        failure = @"physical-aperture page count does not fit";
+                        !readWord32(lastField, &pageCount32,
+                                    @"physical-aperture page count"))
                         return -1;
-                    }
-                    range->pageCount = (uint32_t)countWord;
+                    range->pageCount = pageCount32;
                     range->boundsLoaded = YES;
                 }
                 uint64_t span = 0, physicalEnd = 0;
@@ -423,8 +445,7 @@ typedef struct {
                                            kSocketPageSize, &span) ||
                     __builtin_add_overflow(range->physicalStart, span,
                                            &physicalEnd)) {
-                    failure = @"physical-aperture range bounds are invalid";
-                    return -1;
+                    return 0;
                 }
                 if (physical < range->physicalStart ||
                     physical >= physicalEnd) return 0;
@@ -436,11 +457,6 @@ typedef struct {
                     range->virtualStart =
                         SocketMappingPointer(rawVirtualStart, vaBits,
                                              kernelUsesMTE);
-                    if (!IsSocketMappingPointer(range->virtualStart,
-                                                vaBits, kernelUsesMTE)) {
-                        failure = @"physical-aperture mapped start is invalid";
-                        return -1;
-                    }
                     range->virtualLoaded = YES;
                 }
                 uint64_t mapped = 0, virtualEnd = 0;
@@ -452,8 +468,7 @@ typedef struct {
                     !IsSocketMappingPointer(mapped, vaBits, kernelUsesMTE) ||
                     !IsSocketMappingPointer(virtualEnd - 1, vaBits,
                                             kernelUsesMTE)) {
-                    failure = @"physical-aperture mapped range is invalid";
-                    return -1;
+                    return 0;
                 }
                 *alias = mapped;
                 return 1;
@@ -467,18 +482,19 @@ typedef struct {
                 NSInteger found = tryRange(0, physical, alias);
                 if (found != 0) return found > 0;
                 if (!rangeCountKnown) {
-                    uint64_t countPointer = 0, countWord = 0;
+                    uint64_t countPointer = 0;
+                    uint32_t count32 = 0;
                     if (!readPointer(
                             _target.socketApertureCountPointer + self.slide,
                             &countPointer, @"physical-aperture range count") ||
-                        !readWord(countPointer, &countWord,
-                                  @"physical-aperture live range count"))
+                        !readWord32(countPointer, &count32,
+                                    @"physical-aperture live range count"))
                         return NO;
-                    if (countWord == 0 || countWord > 64) {
+                    if (count32 == 0 || count32 > 64) {
                         failure = @"physical-aperture range count is invalid";
                         return NO;
                     }
-                    rangeCount = (unsigned)countWord;
+                    rangeCount = (unsigned)count32;
                     rangeCountKnown = YES;
                 }
                 for (unsigned rangeIndex = 1;
@@ -486,7 +502,8 @@ typedef struct {
                     found = tryRange(rangeIndex, physical, alias);
                     if (found != 0) return found > 0;
                 }
-                failure = @"physical page is absent from aperture ranges";
+                failure = failure ?:
+                    @"physical page is absent from aperture ranges";
                 return NO;
             };
 
