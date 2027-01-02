@@ -20,6 +20,10 @@ https://raw.githubusercontent.com/kolbicz/Cyanide-terminus/main/source.json
 **Download .ipa** opens the releases, so you can sign Cyanide yourself. **Install from
 FlekSt0re** opens Cyanide on [FlekStore](https://flekstore.com/Cyanide).
 
+**LiveContainer** is a known issue with very low priority: Cyanide only partly works
+there, and closing it can restart your iPhone. Please install it normally. Pull
+requests are welcome ([#153](https://github.com/kolbicz/Cyanide-terminus/issues/153)).
+
 ## Supported devices
 
 **Selected iPhones and iPads on iOS 27.0 – 27.2.1, through the Terminus ANE primitive.** Each model and build needs its own offsets, so only the ones listed here work.
@@ -431,6 +435,7 @@ iOS/iPadOS 18.7.2 and 26.1. Later builds are outside this kernel exploit window.
 - [`opa334`](https://github.com/opa334): original [`darksword-kexploit`](https://github.com/opa334/darksword-kexploit), ChOma, and XPF — the kernel r/w primitive Cyanide 1.x is built on. This version uses Terminus instead, which still relies on XPF.
 - [Terminus](https://github.com/Revealer-team/Terminus) by the Revealer team: the iOS 27 kernel read/write primitive, KASLR resolver and RemoteCall code Cyanide uses on iOS 27 (GPL-3.0). See the [Terminus credits](https://github.com/Revealer-team/Terminus#credits) for everyone involved.
 - [FilzaJailed27](https://github.com/34306/FilzaJailed27) by [Huy Nguyen](https://github.com/34306) (`@Little_34306`): the sandbox token method Cyanide's root file access on iOS 27 is based on. See the [FilzaJailed27 credits](https://github.com/34306/FilzaJailed27#credit) for the full list.
+- [jinsb](https://github.com/34306/jinsb) by [Huy Nguyen](https://github.com/34306) (`@Little_34306`): the model for working out device support on the device itself, the A14 fix for kernel access, and further kernel access fixes on iOS 27.
 - [hotd0g](https://github.com/lostfnm/hotd0g) by Simon Münch (`lostfnm`): file access on iOS 27 without the exploit, taken from [WQ Files](https://github.com/kolbicz/WQFiles) (GPL-3.0-or-later).
 - [Cylinder](https://github.com/rweichler/cylinder) by Reed Weichler and [Cylinder-Reborn](https://github.com/ryannair05/Cylinder-Reborn) by Ryan Nair (MIT): the effect scripts Cylinder plays, by Beta382, cylgom, gertab, JGTweaks, KnifeOfPi, Qaanol, r_idn, rweichler, supermamon and ViktorX11.
 - [Cylinder Live](https://github.com/Ping-2o/lara-f2/pull/238) by [`ossieandco`](https://github.com/ossieandco) (lara-f2, AGPL-3.0): the approach of baking the effects to keyframes and playing them inside SpringBoard with no injected code, and the SpringBoard side of Cylinder (`cylinder.m`), which is adapted from it.
