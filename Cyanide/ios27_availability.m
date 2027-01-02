@@ -132,11 +132,12 @@ NSString *ios27_unavailable_section(NSInteger settingsSection)
         case SectionFoldFX:          return ios27_unavailable_key(kSettingsFoldFXEnabled);
         case SectionCarPlay:         return ios27_unavailable_key(kSettingsCarPlayWithoutSiriEnabled);
         // Needs a host with com.apple.locationd.simulation: SpringBoard has none
-        // on iOS 27. Maps does, but opening it and connecting to it are two
-        // connections, and a launch has one.
+        // on iOS 27, Maps does. On Duo devices Maps is launched through a
+        // preceding SpringBoard Duo session and then reached with a named one;
+        // the worker serves sequential sessions per launch.
         // Its Location Services switch works through SpringBoard and stays on
         // in the Control Center button and the Shortcuts action.
-        case SectionLocationSim:     return kProcess;
+        case SectionLocationSim:     return TerminusDuoRemoteCallSupported() ? nil : kProcess;
         // OTA, Supervision, and Watch Pairing write data-volume plists through
         // Terminus sandbox tokens (terminus_sbx.m) and APFS chmod/chown.
         case SectionCallRecordingSound: return ios27_unavailable_tool(@"callrecording");

@@ -23754,6 +23754,19 @@ void cyanide_present_contact(UIViewController *host)
             NSString *completionMessage = apply
                 ? @"Location Simulator applied."
                 : @"Restore request sent. Real location may take a few minutes.";
+            // Maps comes to the front during the action, so Cyanide runs the
+            // Duo calls from the background. Without an assertion iOS suspends
+            // the app mid-call and the held target thread runs into the 45 s
+            // hold limit. beginBackgroundTask is safe off the main thread.
+            __block UIBackgroundTaskIdentifier locSimBgTask =
+                [UIApplication.sharedApplication
+                    beginBackgroundTaskWithName:@"Location Simulator"
+                              expirationHandler:^{
+                if (locSimBgTask != UIBackgroundTaskInvalid) {
+                    [UIApplication.sharedApplication endBackgroundTask:locSimBgTask];
+                    locSimBgTask = UIBackgroundTaskInvalid;
+                }
+            }];
             @try {
                 actionLockAcquired = settings_try_claim_actions_lock("Location Simulator action",
                                                                      "[LOCSIM] Another action is already running.");
@@ -23794,6 +23807,10 @@ void cyanide_present_contact(UIViewController *host)
                 if (actionLockAcquired) settings_release_actions_lock();
                 __sync_lock_release(&sLocSimButtonInFlight);
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    if (locSimBgTask != UIBackgroundTaskInvalid) {
+                        [UIApplication.sharedApplication endBackgroundTask:locSimBgTask];
+                        locSimBgTask = UIBackgroundTaskInvalid;
+                    }
                     __strong typeof(weakSelf) strongSelf = weakSelf;
                     [strongSelf reloadLocationSimUI];
                     NSDictionary *info = @{
