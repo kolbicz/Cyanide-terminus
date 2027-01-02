@@ -759,55 +759,83 @@ typedef struct {
             memcpy(_socket.savedQueue, savedQueue, sizeof(savedQueue));
             _socket.active = YES;
         } else {
-            // This final short send is the ANE-free teardown. Its
-            // destination spans the queue byte count, limits, and three links.
-            // Writing -48 as the byte count makes sbcompress's later +48 update
-            // return the count to zero. No fake message may remain at close.
-            if (setupWrites == 0x3f &&
-                page != MAP_FAILED && fds[0] >= 0 && fds[1] >= 0) {
-                KRWSocketMessageHeader *message =
-                    (KRWSocketMessageHeader *)((uint8_t *)page + 0x100);
-                uint64_t finalQueue[6];
-                memcpy(finalQueue, savedQueue, sizeof(finalQueue));
-                finalQueue[0] = (savedQueue[0] & UINT64_C(0xffffffff00000000)) |
-                    (uint32_t)(0U - (uint32_t)sizeof(finalQueue));
-                message->data = socketAddress + 0x70;
-                message->extentData = socketAddress + 0x70;
-                message->extentSize = sizeof(finalQueue);
-                message->length = 0;
-                __sync_synchronize();
-                if (send(fds[0], finalQueue, sizeof(finalQueue), 0) ==
-                        sizeof(finalQueue)) {
-                    uint8_t unused = 0;
-                    ssize_t drained = recv(fds[1], &unused, 1, MSG_DONTWAIT);
-                    queueRestored = drained == -1 &&
-                        (errno == EAGAIN || errno == EWOULDBLOCK);
-                }
-            }
-            if (!queueRestored && setupWrites) {
-                // ANE remains active until activation succeeds. On setup failure,
-                // restore every installed field before either file descriptor
-                // closes or the app releases its shared page.
+            // Direct queue restore: write the six saved words back to the
+            // socket's receive queue so sbflush sees an empty queue with no
+            // fake mbuf. The old final-send approach left a fake mbuf in the
+            // queue with sb_mbcnt == 0, triggering sb_empty_assert at close.
+            if (setupWrites && page != MAP_FAILED &&
+                fds[0] >= 0 && fds[1] >= 0) {
+                NSMutableArray<NSString *> *restoreErrors =
+                    [NSMutableArray array];
                 BOOL repaired = YES;
                 for (unsigned index = 0; index < 6; ++index) {
-                    if (!(setupWrites & (1U << index))) continue;
                     NSError *repairError = nil;
-                    BOOL wrote = index >= 3 && savedQueue[index] == 0 ?
+                    BOOL wrote = savedQueue[index] == 0 ?
                         [self zero64AtAddress:socketAddress + 0x70 + index * 8
-                                       error:&repairError] :
+                                        error:&repairError] :
                         [self write64ExactAtAddress:
                                 socketAddress + 0x70 + index * 8
                                               value:savedQueue[index]
                                               error:&repairError];
                     if (!wrote) {
                         repaired = NO;
-                        failure = [NSString stringWithFormat:
-                            @"socket carrier cleanup failed at field %u: %@",
-                            index, repairError.localizedDescription ?: @"unknown"];
+                        [restoreErrors addObject:[NSString stringWithFormat:
+                            @"field %u failed: %@", index,
+                            repairError.localizedDescription ?: @"unknown"]];
                     }
                 }
                 queueRestored = repaired;
+                if (!repaired) {
+                    failure = failure ?: [NSString stringWithFormat:
+                        @"socket carrier cleanup direct restore failed: %@",
+                        [restoreErrors componentsJoinedByString:@", "]];
+                }
+            } else if (setupWrites == 0) {
+                queueRestored = YES;
             }
+
+            // Log teardown state before closing fds.
+            int currentHighWater = 0, currentLowWater = 0;
+            socklen_t currentHighSize = sizeof(currentHighWater);
+            socklen_t currentLowSize = sizeof(currentLowWater);
+            ssize_t drainCheck = -1;
+            int drainErrno = 0;
+            NSString *savedQueueString =
+                [@[[NSString stringWithFormat:@"%@", KRWHex64(savedQueue[0])],
+                   [NSString stringWithFormat:@"%@", KRWHex64(savedQueue[1])],
+                   [NSString stringWithFormat:@"%@", KRWHex64(savedQueue[2])],
+                   [NSString stringWithFormat:@"%@", KRWHex64(savedQueue[3])],
+                   [NSString stringWithFormat:@"%@", KRWHex64(savedQueue[4])],
+                   [NSString stringWithFormat:@"%@", KRWHex64(savedQueue[5])]]
+                    componentsJoinedByString:@", "];
+            if (fds[1] >= 0) {
+                BOOL gotHigh = getsockopt(fds[1], SOL_SOCKET, SO_RCVBUF,
+                                          &currentHighWater,
+                                          &currentHighSize) == 0;
+                BOOL gotLow = getsockopt(fds[1], SOL_SOCKET, SO_RCVLOWAT,
+                                         &currentLowWater,
+                                         &currentLowSize) == 0;
+                uint8_t drainByte = 0;
+                drainCheck = recv(fds[1], &drainByte, 1, MSG_DONTWAIT);
+                drainErrno = errno;
+                [self emit:[NSString stringWithFormat:
+                    @"KRW socket carrier teardown queueRestored=%d "
+                    @"setupWrites=0x%x socket=%@ savedQueue=[%@] "
+                    @"highWater=%d/%d(%d) lowWater=%d/%d(%d) drain=%zd/%d",
+                    queueRestored, setupWrites, KRWHex64(socketAddress),
+                    savedQueueString,
+                    currentHighWater, (int)(savedQueue[0] >> 32), gotHigh,
+                    currentLowWater, (int)(savedQueue[2] >> 32), gotLow,
+                    drainCheck, drainErrno]];
+            } else {
+                [self emit:[NSString stringWithFormat:
+                    @"KRW socket carrier teardown queueRestored=%d "
+                    @"setupWrites=0x%x socket=%@ savedQueue=[%@] "
+                    @"receive-fd-closed",
+                    queueRestored, setupWrites, KRWHex64(socketAddress),
+                    savedQueueString]];
+            }
+
             if (setupWrites == 0 || queueRestored) {
                 if (fds[0] >= 0) close(fds[0]);
                 if (fds[1] >= 0) close(fds[1]);
@@ -991,30 +1019,33 @@ typedef struct {
     if (!_socket.active) return YES;
     // The queue must have zero data bytes and no app-page links before the
     // kernel closes the socket or the app releases its locked 16 KiB page.
-    // This final send restores the six saved queue words, then the kernel's
-    // 48-byte count update returns the receive count to zero.
+    // The old final-send approach appended another mbuf and relied on the
+    // kernel's +48 byte-count update to zero sb_cc, but it left the fake
+    // mbuf in the queue with sb_mbcnt==0.  sbflush then hits sb_empty_assert
+    // (cc==0, mb!=NULL, mbcnt==0) and panics.  Restore the six saved queue
+    // words directly so sbflush sees an empty queue.
     if (!_socket.queueRestored) {
-        KRWSocketMessageHeader *message =
-            (KRWSocketMessageHeader *)((uint8_t *)_socket.page + 0x100);
-        uint64_t finalQueue[6];
-        memcpy(finalQueue, _socket.savedQueue, sizeof(finalQueue));
-        finalQueue[0] = (_socket.savedQueue[0] &
-            UINT64_C(0xffffffff00000000)) |
-            (uint32_t)(0U - (uint32_t)sizeof(finalQueue));
-        message->data = _socket.kernelSocket + 0x70;
-        message->extentData = _socket.kernelSocket + 0x70;
-        message->extentSize = sizeof(finalQueue);
-        message->length = 0;
-        __sync_synchronize();
-        if (send(_socket.fds[0], finalQueue, sizeof(finalQueue),
-                 MSG_DONTWAIT) != sizeof(finalQueue)) {
-            return [self fail:@"stable socket queue restore send failed; carrier retained"
-                             code:93 error:error];
+        NSMutableArray<NSString *> *restoreErrors = [NSMutableArray array];
+        BOOL repaired = YES;
+        for (unsigned index = 0; index < 6; ++index) {
+            NSError *repairError = nil;
+            BOOL wrote = _socket.savedQueue[index] == 0 ?
+                [self zero64AtAddress:_socket.kernelSocket + 0x70 + index * 8
+                                error:&repairError] :
+                [self write64ExactAtAddress:_socket.kernelSocket + 0x70 + index * 8
+                                      value:_socket.savedQueue[index]
+                                      error:&repairError];
+            if (!wrote) {
+                repaired = NO;
+                [restoreErrors addObject:[NSString stringWithFormat:
+                    @"field %u failed: %@", index,
+                    repairError.localizedDescription ?: @"unknown"]];
+            }
         }
-        uint8_t unused = 0;
-        if (recv(_socket.fds[1], &unused, 1, MSG_DONTWAIT) != -1 ||
-            (errno != EAGAIN && errno != EWOULDBLOCK)) {
-            return [self fail:@"stable socket queue is not empty; carrier retained"
+        if (!repaired) {
+            return [self fail:[NSString stringWithFormat:
+                @"stable socket queue restore failed: %@",
+                [restoreErrors componentsJoinedByString:@", "]]
                              code:93 error:error];
         }
         _socket.queueRestored = YES;
